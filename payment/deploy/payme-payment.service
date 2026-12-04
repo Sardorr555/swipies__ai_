@@ -1,0 +1,29 @@
+[Unit]
+Description=Swipies isolated Payme Merchant API
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/swipies__ai_/payment/payme
+EnvironmentFile=/etc/swipies-payme/payme.env
+ExecStart=/opt/swipies-payme/node-v24.23.0-linux-x64/bin/node /home/ubuntu/swipies__ai_/payment/payme/src/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+StateDirectory=swipies-payme
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/swipies-payme
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

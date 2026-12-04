@@ -55,6 +55,34 @@ export function AtmosPaymentModal({
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [orderId, setOrderId] = useState('');
+  const [provider, setProvider] = useState<'click' | 'atmos'>('click');
+  const [clickEnabled, setClickEnabled] = useState(false);
+  const [clickQuote, setClickQuote] = useState<any>(null);
+  useEffect(() => {
+    paymentService.getPaymentProviders().then((res: any) => {
+      const enabled = Boolean(res?.data?.data?.click); setClickEnabled(enabled);
+      if (!enabled) setProvider('atmos');
+    }).catch(() => setProvider('atmos'));
+  }, []);
+  useEffect(() => {
+    if (!open || provider !== 'click' || !clickEnabled) return;
+    let active = true;
+    setClickQuote(null);
+    paymentService.getClickQuote({ purpose, plan_id: planId, months: 1, amount_usd: amountUsd, advertiser_id: advertiserId })
+      .then((res: any) => { if (active && res?.data?.code === 0) setClickQuote(res.data.data); });
+    return () => { active = false; };
+  }, [open, provider, clickEnabled, purpose, planId, amountUsd, advertiserId]);
+  const handleClickPay = async () => {
+    setLoading(true); setErrorMessage('');
+    try {
+      const res: any = await paymentService.createClickPayment({ purpose, plan_id: planId, months: 1, amount_usd: amountUsd, advertiser_id: advertiserId });
+      if (res?.data?.code !== 0 || !res?.data?.data?.checkout_url) throw new Error(res?.data?.message || 'Click: не удалось создать заказ');
+      const url = new URL(res.data.data.checkout_url);
+      if (url.origin !== 'https://my.click.uz' || url.pathname !== '/services/pay/') throw new Error('Некорректный адрес Click');
+      window.location.assign(url.href);
+    } catch (err: any) { setErrorMessage(err.message || 'Не удалось открыть Click'); }
+    finally { setLoading(false); }
+  };
   const [phoneMasked, setPhoneMasked] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSms102Error, setIsSms102Error] = useState(false);
@@ -419,7 +447,7 @@ export function AtmosPaymentModal({
         </div>
 
         {/* Promo Code Input Row */}
-        {step === 'card' && !appliedPromo && (
+        {step === 'card' && provider === 'atmos' && !appliedPromo && (
           <div className="flex gap-2 items-center">
             <Input
               placeholder="Есть промокод? (например, WELCOME20)"
@@ -456,8 +484,25 @@ export function AtmosPaymentModal({
           </div>
         )}
 
-        {/* STEP 1: Direct Card Input */}
         {step === 'card' && (
+          <div className="space-y-3" data-testid="payment-provider-selector">
+            <p className="text-sm font-semibold">Способ оплаты</p>
+            <div className="grid grid-cols-3 gap-2">
+              <Button type="button" variant={provider === 'click' ? 'default' : 'outline'} disabled={!clickEnabled || loading} onClick={() => { setProvider('click'); setAppliedPromo(null); }}>Click</Button>
+              <Button type="button" variant="outline" disabled>Payme</Button>
+              <Button type="button" variant={provider === 'atmos' ? 'default' : 'outline'} disabled={loading} onClick={() => setProvider('atmos')}>Atmos</Button>
+            </div>
+          </div>
+        )}
+        {step === 'card' && provider === 'click' && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Оплата на официальной странице Click. Данные карты вводятся там. Без автоматических списаний.</p>
+            {clickQuote && <p className="text-lg font-bold">{Number(clickQuote.amount_uzs).toLocaleString()} UZS</p>}
+            <Button type="button" className="w-full" disabled={loading || !clickEnabled || !clickQuote} onClick={handleClickPay}>{loading ? 'Переходим…' : 'Продолжить с Click ↗'}</Button>
+          </div>
+        )}
+        {/* STEP 1: Direct Card Input */}
+        {step === 'card' && provider === 'atmos' && (
           <div className="space-y-4 pt-1">
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">

@@ -460,6 +460,8 @@ async def pre_apply_license_pay():
     req = await get_request_json()
     transaction_id = req["transaction_id"]
     str_tx = str(transaction_id).strip()
+    if str_tx.startswith("click:"):
+        return get_data_error_result(message="Для оплаты Click используйте отдельную проверку статуса Click.")
     card_number = req["card_number"]
     expiry = req["expiry"]
 
@@ -491,6 +493,8 @@ async def apply_license_pay():
     req = await get_request_json()
     transaction_id = req["transaction_id"]
     str_tx = str(transaction_id).strip()
+    if str_tx.startswith("click:"):
+        return get_data_error_result(message="Для оплаты Click используйте отдельную проверку статуса Click.")
     otp = str(req["otp"]).strip()
 
     card_details = {
@@ -674,6 +678,8 @@ async def recover_license_pay():
     req = await get_request_json()
     transaction_id = req["transaction_id"]
     str_tx = str(transaction_id).strip()
+    if str_tx.startswith("click:"):
+        return get_data_error_result(message="Для оплаты Click используйте отдельную проверку статуса Click.")
 
     try:
         licenses = LicenseKeyService.query(payment_id=str_tx)

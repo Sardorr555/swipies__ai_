@@ -1,0 +1,14 @@
+{
+  "name": "swipies-payme-standalone",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Payme Merchant API module with cash-register setup and official sandbox checkout",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node src/server.mjs",
+    "verify-local": "node scripts/verify-local.mjs",
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  }
+}

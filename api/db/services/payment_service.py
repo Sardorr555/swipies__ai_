@@ -425,6 +425,8 @@ class AtmosService:
         order = PaymentOrder.get_or_none(PaymentOrder.id == order_id)
         if not order:
             return False, "Заказ на оплату не найден.", None
+        if order.gateway != "atmos":
+            return False, "Для этого заказа используется другая платёжная система.", None
 
         if order.status == "paid":
             return False, "Заказ уже оплачен.", None
@@ -530,6 +532,8 @@ class AtmosService:
         order = PaymentOrder.get_or_none(PaymentOrder.id == order_id)
         if not order:
             return False, "Заказ на оплату не найден.", None
+        if order.gateway != "atmos":
+            return False, "Для этого заказа используется другая платёжная система.", None
 
         if order.status == "paid":
             return True, "Заказ уже успешно оплачен и активирован.", order.to_dict()
@@ -818,6 +822,10 @@ class AtmosService:
             return None
         if user_id and order.user_id != user_id:
             return None
+
+        if order.gateway == "click":
+            from payment.click.platform import public_order
+            return public_order(order)
 
         # If order is not yet paid, attempt to sync status from Atmos gateway
         if order.status != "paid" and order.external_transaction_id and not str(order.external_transaction_id).startswith("mock-"):

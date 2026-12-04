@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Swipies · Проверка оплаты</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="На главную"><span class="brand-mark">s</span><span>swipies<span class="brand-divider">/</span><span class="brand-caption">payments lab</span></span></a>
+    <span id="mode-badge" class="badge"><span class="dot"></span>Подключение…</span>
+  </header>
+  <main>
+    <div id="notice" class="notice" role="status">Отдельный тестовый модуль. Покупки и доступ в Swipies не изменяются.</div>
+    <div id="error" class="error" role="alert" tabindex="-1" hidden></div>
+    <section id="loading" class="loading" aria-live="polite">Загружаем модуль оплаты…</section>
+    <section id="catalog-view" hidden>
+      <div class="hero"><span class="eyebrow">ПРОВЕРКА ПЛАТЁЖНОГО СЦЕНАРИЯ</span><h1>От выбора тарифа<br>до подтверждения оплаты.</h1><p>Выберите покупку, затем удобный способ оплаты.<br>Все товары и цены здесь — демонстрационные.</p></div>
+      <div id="products" class="products"></div>
+      <div class="footnote"><span class="mini-check">✓</span> Отдельная база платежей <span class="separator">·</span> Подтверждение на сервере <span class="separator">·</span> Повторный запрос без повторной выдачи</div>
+    </section>
+    <section id="checkout-view" hidden>
+      <a class="back-link" href="/">← Все покупки</a>
+      <nav class="steps" aria-label="Этапы покупки"><span class="step done"><b>✓</b> Покупка</span><span class="step-line"></span><span class="step current"><b>2</b> Оплата</span><span class="step-line"></span><span class="step"><b>3</b> Подтверждение</span></nav>
+      <div class="checkout-grid">
+        <aside class="summary"><span class="eyebrow">ВАША ПОКУПКА</span><div class="product-icon">S</div><h2 id="order-title"></h2><p class="muted">Тестовая покупка в отдельном модуле</p><div class="summary-rule"></div><div class="amount-label">К оплате</div><div class="total"><span id="order-amount"></span><small> UZS</small></div><p id="order-number" class="order-number"></p><div class="summary-bottom">Доступ появится после подтверждения<br>платежа сервером.</div></aside>
+        <div class="payment-panel">
+          <div id="choose-payment"><span class="eyebrow">СПОСОБ ОПЛАТЫ</span><h1>Как вам удобно оплатить?</h1><p class="muted">Выберите платёжную систему для продолжения.</p>
+            <div class="providers" role="group" aria-label="Платёжные системы">
+              <button type="button" class="provider selected" id="provider-payme" aria-pressed="true"><span class="provider-logo payme">payme</span><span class="provider-description">Uzcard · Humo</span><span class="radio selected-radio"></span></button>
+              <button type="button" class="provider" disabled><span class="provider-logo click">click<span class="logo-accent">●</span></span><span class="provider-description">Подключим позже</span><span class="radio"></span></button>
+              <button type="button" class="provider" disabled><span class="provider-logo atmos">atmos</span><span class="provider-description">Подключим позже</span><span class="radio"></span></button>
+            </div>
+            <p class="provider-note" id="provider-note"></p><button class="button primary full" id="pay-button" type="button">Продолжить с Payme <span>↗</span></button><p class="small centered" id="redirect-note"></p>
+          </div>
+          <div id="result-panel" hidden aria-live="polite"><div id="result-icon" class="result-icon">✓</div><span class="eyebrow">СТАТУС ПОКУПКИ</span><h1 id="result-title"></h1><p class="muted" id="result-description"></p><div class="status-card"><span>Состояние заказа</span><strong id="result-state"></strong></div><div class="status-card"><span>Доступ в этом модуле</span><strong id="entitlement-state"></strong></div><p class="small">Swipies пока не подключён. Этот экран отражает только данные отдельного платёжного модуля.</p><button class="button primary full" id="refresh-button" type="button">Проверить статус</button><button class="button secondary full" id="retry-button" type="button" hidden>Вернуться к оплате</button><a class="text-link" href="/">Выбрать другую покупку →</a></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><span>SWIPIES PAYMENTS LAB</span><span>Изолированный модуль · Payme Merchant API</span></footer>
+</body>
+</html>

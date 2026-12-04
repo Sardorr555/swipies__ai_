@@ -221,3 +221,21 @@ Owner authorized release on `swipies_26`: tenant-scoped provider management, wri
 ## 2026-11-27 — model catalog, subscription access and shared analytics scrolling
 
 See [model catalog and subscription access](model-catalog-and-subscriptions.md) for provider API discovery, independent Plus/Pro permissions, runtime enforcement and the mobile shared-page scrolling fix.
+
+
+## Payment provider directory (2026-12-03)
+
+Owner-requested source layout: [payment providers](payment-providers.md). Atmos remains the existing running installation through a relative symlink; standalone Payme source is placed without runtime activation. Click and Stripe are empty placeholders.
+
+
+## Payme endpoint setup (2026-12-04)
+
+Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https://api.swipies.app/api/payme`, with its own Node.js 24 and private state. Cash-register credentials are pending; setup mode rejects RPC authorization and disables new orders. Atmos remains on its previous process. 30 tests and public route/browser checks passed.
+
+## Click payment integration (2026-12-04)
+
+Deployed [Click Shop API](click-runtime.md) for subscriptions, license purchases and advertiser deposits. Callback signatures and authenticated status endpoints verified; no real charge verified. Official checkout remains disabled until Click confirms callback registration and clarifies Merchant API error -12. Atmos and Payme services remain active; Payme still requires cash-register keys.
+
+## Payme sandbox configured (2026-12-04)
+
+The isolated Payme service now runs in sandbox mode with the issued Merchant ID and TEST_KEY. Three pending orders are prepared for Payme team validation. Test-key authorization, amount/order errors and official GET/POST checkout parameters passed direct endpoint checks; the official Payme-driven test suite is still pending. Production key is stored separately and inactive. [Details](payme-sandbox-20261204.md).

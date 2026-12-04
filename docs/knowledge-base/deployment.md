@@ -227,3 +227,12 @@ client-specific stdio commands or Cursor JSON, with PowerShell/POSIX quoting,
 local path validation and copy feedback. It collects no keys, does not install
 connections and retains no entered path. See the
 [setup release report](handoffs/2026-10-27-client-setup-landing.md).
+
+## Click deployment update (2026-12-04)
+
+Provider source and blueprint are live in the backend; the tested frontend was published. Preserve new readonly Compose mounts for `../payment` and `/etc/swipies-click`. The current running container uses copied source/config until future recreation. [Click runtime](click-runtime.md) documents activation, backup and remaining external checks. No commit/push was made; do not deploy an older image without the provider changes.
+
+
+## Versioned payment runtime templates (2026-12-04)
+
+The installed secret-free Nginx snippets and isolated Payme systemd unit are versioned under [payment/deploy](../../payment/deploy/README.md). [Publication handoff](handoffs/2026-12-04-payment-github.md) records scope, tests and current provider gates.

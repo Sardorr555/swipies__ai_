@@ -80,7 +80,22 @@ export interface PaymentOrderItem {
   created_at: number;
 }
 
+export interface ClickPurchasePayload {
+  purpose: 'subscription_upgrade' | 'license' | 'advertiser_deposit';
+  plan_id?: string;
+  months?: number;
+  license_name?: string;
+  amount_uzs?: number;
+  amount_usd?: number;
+  advertiser_id?: string;
+  promo_code?: string;
+}
+
 const paymentService = {
+  getPaymentProviders: () => request.get<ResponseData>('/v1/click/providers'),
+  getClickQuote: (payload: ClickPurchasePayload) => request.post<ResponseData>('/v1/click/quote', payload),
+  createClickPayment: (payload: ClickPurchasePayload) => request.post<ResponseData>('/v1/click/create', payload),
+  getClickOrder: (orderId: string) => request.get<ResponseData>(`/v1/click/orders/${encodeURIComponent(orderId)}`),
   createAtmosPayment: (payload: PaymentOrderCreatePayload) =>
     request.post<ResponseData<PaymentOrderCreateResult>>('/v1/payment/atmos/create', payload),
 

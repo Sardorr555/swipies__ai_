@@ -309,6 +309,77 @@ export default function CheckoutPage() {
   const [successResult, setSuccessResult] = useState<any>(null);
   const [step, setStep] = useState<'card' | 'otp' | 'success'>('card');
   const [copied, setCopied] = useState(false);
+  const [provider, setProvider] = useState<'click' | 'atmos'>('click');
+  const [clickEnabled, setClickEnabled] = useState(false);
+  const [clickQuote, setClickQuote] = useState<any>(null);
+  const [clickPending, setClickPending] = useState(false);
+  const clickOrderId = searchParams.get('click_order') || '';
+
+  useEffect(() => {
+    paymentService.getPaymentProviders().then((res: any) => {
+      const enabled = Boolean(res?.data?.data?.click);
+      setClickEnabled(enabled);
+      if (!enabled && !clickOrderId) setProvider('atmos');
+    }).catch(() => { if (!clickOrderId) setProvider('atmos'); });
+  }, []);
+
+  useEffect(() => {
+    if (provider !== 'click' || !clickEnabled || step !== 'card') return;
+    let active = true;
+    setClickQuote(null);
+    paymentService.getClickQuote({ purpose: planQuery === 'license' ? 'license' : 'subscription_upgrade', plan_id: planQuery, months: selectedPeriod })
+      .then((res: any) => {
+        if (!active) return;
+        if (res?.data?.code === 0) setClickQuote(res.data.data);
+        else setError(res?.data?.message || 'Click: не удалось получить стоимость');
+      }).catch(() => { if (active) setError('Click: не удалось получить стоимость'); });
+    return () => { active = false; };
+  }, [provider, clickEnabled, planQuery, selectedPeriod, step]);
+
+  useEffect(() => {
+    if (!/^[a-f0-9]{32}$/.test(clickOrderId)) return;
+    let active = true;
+    let attempts = 0;
+    let timer: ReturnType<typeof setInterval>;
+    setProvider('click'); setClickPending(true);
+    const readStatus = async () => {
+      try {
+        const res: any = await paymentService.getClickOrder(clickOrderId);
+        if (!active) return;
+        if (res?.data?.code !== 0 || !res.data.data) throw new Error(res?.data?.message || 'Click: заказ не найден');
+        const order = res.data.data;
+        if (order.status === 'paid') {
+          setSuccessResult({ ...order, licenseKey: order.license_key });
+          setStep('success'); setClickPending(false); clearInterval(timer);
+        } else if (order.status === 'canceled' || order.status === 'failed') {
+          setError('Платёж Click отменён. Списание не подтверждено.');
+          setClickPending(false); clearInterval(timer);
+        } else if (++attempts >= 200) {
+          setError('Подтверждение ещё не получено. Проверьте историю платежей.');
+          setClickPending(false); clearInterval(timer);
+        }
+      } catch (err: any) {
+        if (active) { setError(err.message || 'Не удалось проверить оплату Click'); setClickPending(false); clearInterval(timer); }
+      }
+    };
+    timer = setInterval(readStatus, 3000);
+    void readStatus();
+    return () => { active = false; clearInterval(timer); };
+  }, [clickOrderId]);
+
+  const handleClickPayment = async () => {
+    if (isUpgradeBlocked) { setError(upgradeBlockReason); return; }
+    if (planQuery === 'license' && !licenseName.trim()) { setError(tLocal.licenseNameLabel + ' is required'); return; }
+    setPayingLoading(true); setError('');
+    try {
+      const res: any = await paymentService.createClickPayment({ purpose: planQuery === 'license' ? 'license' : 'subscription_upgrade', plan_id: planQuery, months: selectedPeriod, license_name: licenseName.trim() });
+      if (res?.data?.code !== 0 || !res?.data?.data?.checkout_url) throw new Error(res?.data?.message || 'Click: не удалось создать заказ');
+      const url = new URL(res.data.data.checkout_url);
+      if (url.origin !== 'https://my.click.uz' || url.pathname !== '/services/pay/') throw new Error('Некорректный адрес оплаты Click');
+      window.location.assign(url.href);
+    } catch (err: any) { setError(err.message || 'Не удалось открыть Click'); }
+    finally { setPayingLoading(false); }
+  };
 
   // Pre-fill phone if available from user profile
   useEffect(() => {
@@ -827,6 +898,26 @@ export default function CheckoutPage() {
                 </div>
 
                 {step === 'card' && (
+                  <div className="space-y-4" data-testid="payment-provider-selector">
+                    <p className="text-sm font-semibold">{lang === 'ru' ? 'Способ оплаты' : lang === 'uz' ? 'To‘lov usuli' : 'Payment method'}</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button type="button" aria-pressed={provider === 'click'} disabled={!clickEnabled || clickPending} onClick={() => { setProvider('click'); setError(''); }} className={`rounded-xl border px-3 py-4 font-bold disabled:opacity-40 ${provider === 'click' ? 'border-sky-400 bg-sky-500/10 text-sky-300' : 'border-slate-700 text-slate-300'}`}>Click</button>
+                      <button type="button" disabled title="Ожидаем подключение кассы Payme" className="rounded-xl border border-slate-800 px-3 py-4 font-bold text-slate-500 opacity-50">Payme</button>
+                      <button type="button" aria-pressed={provider === 'atmos'} disabled={clickPending} onClick={() => { setProvider('atmos'); setError(''); }} className={`rounded-xl border px-3 py-4 font-bold ${provider === 'atmos' ? 'border-indigo-400 bg-indigo-500/10 text-indigo-300' : 'border-slate-700 text-slate-300'}`}>Atmos</button>
+                    </div>
+                  </div>
+                )}
+                {step === 'card' && provider === 'click' && (
+                  <div className="space-y-4" data-testid="click-hosted-checkout">
+                    {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</p>}
+                    <p className="text-sm text-slate-400">{lang === 'ru' ? 'Откроется официальная страница Click. Данные карты вводятся там. Покупка разовая, без автоматических списаний.' : lang === 'uz' ? 'Click rasmiy sahifasi ochiladi. Karta ma’lumotlari o‘sha yerda kiritiladi. Avtomatik yechib olishsiz bir martalik to‘lov.' : 'Pay on the official Click page. Enter card details there. This is a one-off payment with no automatic debits.'}</p>
+                    {clickQuote && <p className="text-xl font-bold text-white">{formatUZS(clickQuote.amount_uzs)}</p>}
+                    {clickPending ? <p role="status" className="flex items-center gap-2 text-sky-300"><Loader2 className="size-4 animate-spin" />Ожидаем подтверждение платежа от Click…</p> : (
+                      <Button type="button" onClick={handleClickPayment} disabled={!clickEnabled || !clickQuote || payingLoading || isUpgradeBlocked || (planQuery === 'license' && !licenseName.trim())} className="w-full bg-sky-600 hover:bg-sky-500">{payingLoading ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}{lang === 'ru' ? 'Продолжить с Click' : lang === 'uz' ? 'Click orqali davom etish' : 'Continue with Click'} ↗</Button>
+                    )}
+                  </div>
+                )}
+                {step === 'card' && provider === 'atmos' && (
                   <form onSubmit={handleCardSubmit} className="space-y-4 sm:space-y-5">
                     {error && (
                       <div className="p-3 text-xs bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg">
@@ -1162,7 +1253,7 @@ export default function CheckoutPage() {
 
               <div className="pt-4">
                 <Button
-                  onClick={() => navigate(planQuery === 'license' ? `/user-setting${Routes.License}` : `/user-setting${Routes.Subscription}`)}
+                  onClick={() => navigate(successResult?.purpose === 'advertiser_deposit' ? '/ads' : planQuery === 'license' ? `/user-setting${Routes.License}` : `/user-setting${Routes.Subscription}`)}
                   className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-8 py-3 rounded-xl transition-all shadow-lg shadow-indigo-600/10 w-full sm:w-auto text-xs sm:text-sm"
                 >
                   {tLocal.continueBtn}
@@ -1175,7 +1266,7 @@ export default function CheckoutPage() {
 
       {/* Footer bar */}
       <footer className="relative z-10 w-full py-3 sm:py-4 text-center border-t border-slate-900/80 bg-slate-950/40 text-[10px] sm:text-xs text-slate-500 shrink-0">
-        All payments are protected and processed via Atmos secure gateway.
+        Payments are processed securely by your selected payment provider.
       </footer>
     </div>
   );

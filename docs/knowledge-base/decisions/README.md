@@ -36,3 +36,5 @@
 - [ADR-007](ADR-007-landing-period-reporting.md): Shared factual-period reporting and filtered exports across the landing and platform APIs (2026-10-31; implemented locally, release pending).
 
 - [ADR-008](ADR-008-isolated-posthog-analytics.md): Isolated consent-gated PostHog collection and server-side reporting alongside existing landing analytics (2026-11-08; local implementation, no production enablement).
+
+- [ADR-20261204: Click Shop API](ADR-20261204-click-shop-api.md) — isolated provider package, atomic authoritative fulfillment and external-setup checkout gate.

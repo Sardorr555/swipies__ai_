@@ -148,3 +148,7 @@ flowchart TD
 - **Облачные API:** OpenAI (GPT-4o, o3-mini), Anthropic (Claude 3.5 Sonnet), DeepSeek (V3, R1), Google Gemini 2.0.
 - **Локальные инференс-серверы:** vLLM, Ollama, Xinference, LMDeploy (поддержка протокола OpenAI Compatible).
 - **Rerankers:** BAAI/bge-reranker-large, Jina Reranker v2.
+
+## Click Shop API update (2026-12-04)
+
+See [runtime and external setup dependency](click-runtime.md), [source](../../payment/click/README.md) and [ADR](decisions/ADR-20261204-click-shop-api.md). Signed Prepare/Complete handlers are published; hosted checkout is integrated but new orders remain disabled pending Click confirmation. Keys are outside Git.

@@ -67,6 +67,8 @@ services:
       - ./service_conf.yaml.template:/ragflow/conf/service_conf.yaml.template
       - ./entrypoint.sh:/ragflow/entrypoint.sh
       - ../api:/ragflow/api
+      - ../payment:/ragflow/payment:ro
+      - /etc/swipies-click:/etc/swipies-click:ro
       - ../admin:/ragflow/admin
       - ../common:/ragflow/common
       - ../rag:/ragflow/rag
@@ -145,6 +147,8 @@ services:
       - ./service_conf.yaml.template:/ragflow/conf/service_conf.yaml.template
       - ./entrypoint.sh:/ragflow/entrypoint.sh
       - ../api:/ragflow/api
+      - ../payment:/ragflow/payment:ro
+      - /etc/swipies-click:/etc/swipies-click:ro
       - ../admin:/ragflow/admin
       - ../common:/ragflow/common
       - ../crawler:/ragflow/crawler

@@ -115,3 +115,21 @@ Main site, Sales and Support remain unchanged.
 ## Prepared Telegram analytics (2026-11-26)
 
 [Telegram bot analytics](telegram-bot-analytics.md) and [ADR-011](decisions/ADR-011-telegram-bot-analytics.md) document the bot-scoped ledger, confirmed payments and revocable aggregate widgets. Combined with the CodeExec release; push authorized on 2026-11-26, production deployment deferred. See [handoff](handoffs/2026-11-26-telegram-analytics.md).
+
+
+## Payment provider directory (2026-12-03)
+
+Owner-requested source layout: [payment providers](payment-providers.md). Atmos remains the existing running installation through a relative symlink; standalone Payme source is placed without runtime activation. Click and Stripe are empty placeholders.
+
+
+## Payme endpoint setup (2026-12-04)
+
+Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https://api.swipies.app/api/payme`, with its own Node.js 24 and private state. Cash-register credentials are pending; setup mode rejects RPC authorization and disables new orders. Atmos remains on its previous process. 30 tests and public route/browser checks passed.
+
+## Click Shop API (2026-12-04)
+
+[Click runtime](click-runtime.md) and [decision](decisions/ADR-20261204-click-shop-api.md): deployed callback handlers and purchase fulfillment, official hosted checkout integration. New Click payments remain gated until callback registration and service credentials are confirmed by Click.
+
+## Payme sandbox activation (2026-12-04)
+
+[Payme sandbox](payme-sandbox-20261204.md): actual issued test credentials configured, three pending orders prepared for Payme team testing. Real payments and platform fulfillment remain disabled.
