@@ -239,3 +239,7 @@ Deployed [Click Shop API](click-runtime.md) for subscriptions, license purchases
 ## Payme sandbox configured (2026-12-04)
 
 The isolated Payme service now runs in sandbox mode with the issued Merchant ID and TEST_KEY. Three pending orders are prepared for Payme team validation. Test-key authorization, amount/order errors and official GET/POST checkout parameters passed direct endpoint checks; the official Payme-driven test suite is still pending. Production key is stored separately and inactive. [Details](payme-sandbox-20261204.md).
+
+## Checkout UI update (2026-12-04)
+
+[Provider selection checkout](checkout-flow.md) is deployed: three payment choices before card entry, pricing-theme appearance and a separate Atmos step with plan/period preserved. Browser fixture checks and production build/lint passed. Click/Payme availability gates remain unchanged.

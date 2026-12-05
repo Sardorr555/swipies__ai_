@@ -133,3 +133,7 @@ Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https:
 ## Payme sandbox activation (2026-12-04)
 
 [Payme sandbox](payme-sandbox-20261204.md): actual issued test credentials configured, three pending orders prepared for Payme team testing. Real payments and platform fulfillment remain disabled.
+
+## Checkout provider selection (2026-12-04)
+
+[Checkout flow](checkout-flow.md) now starts with Atmos/Click/Payme selection in the pricing page theme, followed by the chosen payment step. Provider availability gates remain unchanged.
