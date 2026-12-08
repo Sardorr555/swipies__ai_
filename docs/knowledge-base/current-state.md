@@ -243,3 +243,7 @@ The isolated Payme service now runs in sandbox mode with the issued Merchant ID 
 ## Checkout UI update (2026-12-04)
 
 [Provider selection checkout](checkout-flow.md) is deployed: three payment choices before card entry, pricing-theme appearance and a separate Atmos step with plan/period preserved. Browser fixture checks and production build/lint passed. Click/Payme availability gates remain unchanged.
+
+## Click activation update (2026-12-08)
+
+Click checkout is enabled after the owner reported saving the callback URLs. Public signature/account checks, installed-code unit tests and the official hosted window passed. No real payment was made. Payme remains an isolated sandbox. [Details](click-activation-20261208.md).

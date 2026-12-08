@@ -73,3 +73,7 @@ python -m unittest discover -s test -q
 - [Shop API: ошибки](https://docs.click.uz/shop-api/errors)
 - [Кнопка оплаты](https://docs.click.uz/click-button)
 - [Merchant API](https://docs.click.uz/merchant-api/requests)
+
+## Актуальный статус — 2026-12-08
+
+После сообщения владельца о сохранении callback-адресов Click включён в checkout: сервер возвращает `click:true`, кнопка открывает существующий официальный переход. Оба endpoint проверены подписанными запросами, 27 изолированных тестов прошли. Реальное списание и подтверждение покупки со стороны Click ещё не проверены. Предыдущие сведения об отключённой кнопке относятся к первоначальной настройке. [Подробности проверки](../../docs/knowledge-base/click-activation-20261208.md).

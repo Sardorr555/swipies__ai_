@@ -11,3 +11,7 @@ New provider table: `click_payment_attempts`, additive only. Existing PaymentOrd
 Verification: 27 unit tests; three actual-model MySQL checks in a disposable schema (removed afterwards; license signer mocked); frontend Vite build and targeted lint; callback bad signature -1 and signed unknown order -5; unauthenticated create/status HTTP 401; private permissions and frontend secret scan passed. Atmos and Payme processes preserved. Browser checkout correctly requires login; authenticated UI and actual Click delivery/payment remain unverified. Requests identifying as Click pass; existing perimeter rejects Python-urllib/3.12 with 403, origin of restriction not identified.
 
 Deployment backup: `/home/ubuntu/click-release-20261204-079204e6/backup`. No Git commit or push was performed. Changes are live workspace changes, so a future deployment must include these provider sources, blueprint, frontend changes, Compose mounts and Nginx snippet. Never replace the private config with example values.
+
+## Current activation state (2026-12-08)
+
+The owner saved Prepare/Complete URLs and Click checkout is now enabled (`CLICK_CHECKOUT_ENABLED=1`). Public route/signature checks and 27 isolated tests passed; the official payment window opens. Actual payment delivery/completion remains untested. The earlier disabled-state description is historical. [Verification details](click-activation-20261208.md).

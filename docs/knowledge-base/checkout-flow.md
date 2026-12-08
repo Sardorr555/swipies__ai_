@@ -11,3 +11,7 @@ Validation: production Vite build, targeted oxlint with zero warnings/errors; br
 Deployment updated only checkout source and static frontend assets, with index/source backups and old hashed assets retained for open tabs. Public index and checkout chunk were compared to the built release. Atmos/Payme processes and backend start time were preserved; Atmos health, Payme sandbox health and gated Click provider state verified. Authenticated production UI remains dependent on the user's login; full provider payment tests remain separate.
 
 Source is also prepared on `codex/payment-providers-payme-click` alongside the earlier payment commit. GitHub push is still blocked by absent write authentication. No main-branch push or automatic deployment was triggered.
+
+## Click availability update (2026-12-08)
+
+The Click readiness flag is now enabled; its button uses the existing hosted-checkout handler. Earlier Coming soon / gated descriptions are historical. Payme platform checkout remains disabled. [Activation checks and limits](click-activation-20261208.md).

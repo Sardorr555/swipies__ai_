@@ -137,3 +137,7 @@ Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https:
 ## Checkout provider selection (2026-12-04)
 
 [Checkout flow](checkout-flow.md) now starts with Atmos/Click/Payme selection in the pricing page theme, followed by the chosen payment step. Provider availability gates remain unchanged.
+
+## Click checkout enabled (2026-12-08)
+
+[Activation and verification](click-activation-20261208.md): owner saved the callback URLs; Click checkout flag enabled and public handlers verified. An actual payment remains untested.
