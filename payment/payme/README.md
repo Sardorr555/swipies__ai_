@@ -1,5 +1,7 @@
 # Отдельный платёжный модуль Payme для будущего подключения к Swipies
 
+> Current production state (2026-12-10): Click is enabled; Payme production API is deployed but customer checkout is gated because its official page reports an unavailable supplier. Payme callbacks use atomic platform fulfillment and a private production key; Node remains the approved sandbox. See [production configuration and verification](../../docs/knowledge-base/payme-production.md). Earlier setup-only descriptions below are historical.
+
 Модуль работает отдельно от Swipies: собственный сервер, интерфейс, SQLite и тесты. Никакие файлы, аккаунты и лицензии Swipies не изменяются. В каталоге приведены вымышленные товары и цены.
 
 ## Серверная настройка

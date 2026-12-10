@@ -427,23 +427,35 @@ export default function CheckoutPage() {
   const [step, setStep] = useState<'card' | 'otp' | 'success'>('card');
   const [copied, setCopied] = useState(false);
   const providerQuery = searchParams.get('provider');
-  const [provider, setProvider] = useState<'click' | 'atmos' | null>(
+  const [provider, setProvider] = useState<'click' | 'payme' | 'atmos' | null>(
     providerQuery === 'atmos' ? 'atmos' : null,
   );
   const [providersLoading, setProvidersLoading] = useState(true);
   const [clickEnabled, setClickEnabled] = useState(false);
+  const [paymeEnabled, setPaymeEnabled] = useState(false);
   const [clickPending, setClickPending] = useState(false);
   const clickOrderId = searchParams.get('click_order') || '';
+  const paymeOrderId = searchParams.get('payme_order') || '';
+  const hostedOrderId = paymeOrderId || clickOrderId;
+  const hostedGateway = paymeOrderId ? 'payme' : 'click';
+  const hostedName = hostedGateway === 'payme' ? 'Payme' : 'Click';
+  const hostedWaiting = tFlow.waiting.replace('Click', hostedName);
 
   useEffect(() => {
     let active = true;
     paymentService
       .getPaymentProviders()
       .then((res: any) => {
-        if (active) setClickEnabled(Boolean(res?.data?.data?.click));
+        if (active) {
+          setClickEnabled(Boolean(res?.data?.data?.click));
+          setPaymeEnabled(Boolean(res?.data?.data?.payme));
+        }
       })
       .catch(() => {
-        if (active) setClickEnabled(false);
+        if (active) {
+          setClickEnabled(false);
+          setPaymeEnabled(false);
+        }
       })
       .finally(() => {
         if (active) setProvidersLoading(false);
@@ -454,22 +466,26 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    if (!clickOrderId) setProvider(providerQuery === 'atmos' ? 'atmos' : null);
-  }, [providerQuery, clickOrderId]);
+    if (!hostedOrderId) setProvider(providerQuery === 'atmos' ? 'atmos' : null);
+  }, [providerQuery, hostedOrderId]);
 
   useEffect(() => {
-    if (!/^[a-f0-9]{32}$/.test(clickOrderId)) return;
+    if (!/^[a-f0-9]{32}$/.test(hostedOrderId)) return;
     let active = true;
     let attempts = 0;
     let timer: ReturnType<typeof setInterval>;
-    setProvider('click');
+    setProvider(hostedGateway);
     setClickPending(true);
     const readStatus = async () => {
       try {
-        const res: any = await paymentService.getClickOrder(clickOrderId);
+        const res: any = await (hostedGateway === 'payme'
+          ? paymentService.getPaymeOrder(hostedOrderId)
+          : paymentService.getClickOrder(hostedOrderId));
         if (!active) return;
         if (res?.data?.code !== 0 || !res.data.data)
-          throw new Error(res?.data?.message || 'Click: заказ не найден');
+          throw new Error(
+            res?.data?.message || `${hostedName}: заказ не найден`,
+          );
         const order = res.data.data;
         if (order.status === 'paid') {
           setSuccessResult({ ...order, licenseKey: order.license_key });
@@ -477,7 +493,7 @@ export default function CheckoutPage() {
           setClickPending(false);
           clearInterval(timer);
         } else if (order.status === 'canceled' || order.status === 'failed') {
-          setError('Платёж Click отменён. Списание не подтверждено.');
+          setError(`Платёж ${hostedName} отменён. Списание не подтверждено.`);
           setClickPending(false);
           clearInterval(timer);
         } else if (++attempts >= 200) {
@@ -489,7 +505,7 @@ export default function CheckoutPage() {
         }
       } catch (err: any) {
         if (active) {
-          setError(err.message || 'Не удалось проверить оплату Click');
+          setError(err.message || `Не удалось проверить оплату ${hostedName}`);
           setClickPending(false);
           clearInterval(timer);
         }
@@ -501,10 +517,11 @@ export default function CheckoutPage() {
       active = false;
       clearInterval(timer);
     };
-  }, [clickOrderId]);
+  }, [hostedOrderId, hostedGateway, hostedName]);
 
-  const handleClickPayment = async () => {
-    if (!clickEnabled || payingLoading) return;
+  const handleHostedPayment = async (gateway: 'click' | 'payme') => {
+    if (!(gateway === 'payme' ? paymeEnabled : clickEnabled) || payingLoading)
+      return;
     if (isUpgradeBlocked) {
       setError(upgradeBlockReason);
       return;
@@ -515,26 +532,37 @@ export default function CheckoutPage() {
     }
     setPayingLoading(true);
     setError('');
+    const gatewayName = gateway === 'payme' ? 'Payme' : 'Click';
     try {
-      const res: any = await paymentService.createClickPayment({
-        purpose: planQuery === 'license' ? 'license' : 'subscription_upgrade',
+      const payload = {
+        purpose:
+          planQuery === 'license'
+            ? ('license' as const)
+            : ('subscription_upgrade' as const),
         plan_id: planQuery,
         months: selectedPeriod,
         license_name: licenseName.trim(),
-      });
+      };
+      const res: any = await (gateway === 'payme'
+        ? paymentService.createPaymePayment(payload)
+        : paymentService.createClickPayment(payload));
       if (res?.data?.code !== 0 || !res?.data?.data?.checkout_url)
         throw new Error(
-          res?.data?.message || 'Click: не удалось создать заказ',
+          res?.data?.message || `${gatewayName}: не удалось создать заказ`,
         );
       const url = new URL(res.data.data.checkout_url);
-      if (
-        url.origin !== 'https://my.click.uz' ||
-        url.pathname !== '/services/pay/'
-      )
-        throw new Error('Некорректный адрес оплаты Click');
+      const valid =
+        gateway === 'payme'
+          ? url.origin === 'https://checkout.paycom.uz' &&
+            /^\/[A-Za-z0-9+/=]+$/.test(url.pathname) &&
+            !url.search &&
+            !url.hash
+          : url.origin === 'https://my.click.uz' &&
+            url.pathname === '/services/pay/';
+      if (!valid) throw new Error(`Некорректный адрес оплаты ${gatewayName}`);
       window.location.assign(url.href);
     } catch (err: any) {
-      setError(err.message || 'Не удалось открыть Click');
+      setError(err.message || `Не удалось открыть ${gatewayName}`);
     } finally {
       setPayingLoading(false);
     }
@@ -921,7 +949,7 @@ export default function CheckoutPage() {
   };
 
   const showProviderSelection =
-    step === 'card' && provider !== 'atmos' && !clickOrderId;
+    step === 'card' && provider !== 'atmos' && !hostedOrderId;
   const purchaseIncomplete =
     isUpgradeBlocked || (planQuery === 'license' && !licenseName.trim());
   const choosePeriod = (months: number) => {
@@ -967,7 +995,7 @@ export default function CheckoutPage() {
       id: 'payme',
       name: 'Payme',
       description: tFlow.paymeDescription,
-      enabled: false,
+      enabled: paymeEnabled,
     },
   ];
 
@@ -1020,7 +1048,7 @@ export default function CheckoutPage() {
                   ? tFlow.subtitle
                   : provider === 'atmos'
                     ? tFlow.paymentSubtitle
-                    : tFlow.waiting}
+                    : hostedWaiting}
               </p>
               <ol
                 aria-label={tLocal.checkoutTitle}
@@ -1347,9 +1375,10 @@ export default function CheckoutPage() {
                           onClick={
                             method.id === 'atmos'
                               ? chooseAtmos
-                              : method.id === 'click'
-                                ? handleClickPayment
-                                : undefined
+                              : () =>
+                                  handleHostedPayment(
+                                    method.id as 'click' | 'payme',
+                                  )
                           }
                           className="group flex min-h-[180px] flex-col items-start rounded-xl border border-border bg-bg-component p-4 text-left transition-all enabled:hover:border-[#478AF5] enabled:hover:bg-[#478AF5]/5 enabled:hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#478AF5] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-component disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[220px]"
                         >
@@ -1373,7 +1402,7 @@ export default function CheckoutPage() {
                           >
                             {providersLoading ? (
                               tFlow.loading
-                            ) : payingLoading && method.id === 'click' ? (
+                            ) : payingLoading && method.id !== 'atmos' ? (
                               <Loader2 className="size-4 animate-spin" />
                             ) : method.enabled ? (
                               tFlow.continueLabel
@@ -1401,10 +1430,10 @@ export default function CheckoutPage() {
                   <div className="flex items-center gap-2 border-b border-border pb-4">
                     <Lock className="size-4 text-[#42D7E7]" />
                     <h2 className="text-sm font-bold text-text-primary">
-                      {provider === 'atmos' ? tFlow.paymentTitle : 'Click'}
+                      {provider === 'atmos' ? tFlow.paymentTitle : hostedName}
                     </h2>
                   </div>
-                  {provider === 'click' && (
+                  {(provider === 'click' || provider === 'payme') && (
                     <div className="space-y-4" role="status">
                       {error ? (
                         <p role="alert" className="text-sm text-rose-500">
@@ -1413,7 +1442,7 @@ export default function CheckoutPage() {
                       ) : (
                         <p className="flex items-center gap-2 text-sm text-text-secondary">
                           <Loader2 className="size-4 animate-spin text-[#478AF5]" />
-                          {tFlow.waiting}
+                          {hostedWaiting}
                         </p>
                       )}
                     </div>

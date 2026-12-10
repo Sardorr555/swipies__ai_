@@ -17,3 +17,7 @@ See [server setup](../../payment/payme/SERVER-SETUP.md) for entering actual cash
 ## Actual sandbox keys configured (2026-12-04)
 
 The setup-only description above is historical. Owner-provided cash-register credentials are installed and sandbox is active in a separate SQLite database. Three pending single-use orders were created for the Payme team. Production credentials are stored separately and are not loaded by the sandbox service. [Current sandbox status and checks](payme-sandbox-20261204.md). Platform license/billing integration and live acceptance remain disabled.
+
+## Production platform update (2026-12-10)
+
+The Node runtime described above remains the approved isolated sandbox. Production now uses the main Python platform Merchant API at the same public `/api/payme` address with a separate production key and private auth router. See [production setup and validation](payme-production.md).

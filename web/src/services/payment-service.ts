@@ -93,23 +93,47 @@ export interface ClickPurchasePayload {
 
 const paymentService = {
   getPaymentProviders: () => request.get<ResponseData>('/v1/click/providers'),
-  getClickQuote: (payload: ClickPurchasePayload) => request.post<ResponseData>('/v1/click/quote', payload),
-  createClickPayment: (payload: ClickPurchasePayload) => request.post<ResponseData>('/v1/click/create', payload),
-  getClickOrder: (orderId: string) => request.get<ResponseData>(`/v1/click/orders/${encodeURIComponent(orderId)}`),
+  getClickQuote: (payload: ClickPurchasePayload) =>
+    request.post<ResponseData>('/v1/click/quote', payload),
+  createClickPayment: (payload: ClickPurchasePayload) =>
+    request.post<ResponseData>('/v1/click/create', payload),
+  getClickOrder: (orderId: string) =>
+    request.get<ResponseData>(
+      `/v1/click/orders/${encodeURIComponent(orderId)}`,
+    ),
+  getPaymeQuote: (payload: ClickPurchasePayload) =>
+    request.post<ResponseData>('/v1/payme/quote', payload),
+  createPaymePayment: (payload: ClickPurchasePayload) =>
+    request.post<ResponseData>('/v1/payme/create', payload),
+  getPaymeOrder: (orderId: string) =>
+    request.get<ResponseData>(
+      `/v1/payme/orders/${encodeURIComponent(orderId)}`,
+    ),
   createAtmosPayment: (payload: PaymentOrderCreatePayload) =>
-    request.post<ResponseData<PaymentOrderCreateResult>>('/v1/payment/atmos/create', payload),
+    request.post<ResponseData<PaymentOrderCreateResult>>(
+      '/v1/payment/atmos/create',
+      payload,
+    ),
 
   preApplyCard: (payload: PreApplyCardPayload) =>
-    request.post<ResponseData<PreApplyCardResult>>('/v1/payment/atmos/pre-apply', payload),
+    request.post<ResponseData<PreApplyCardResult>>(
+      '/v1/payment/atmos/pre-apply',
+      payload,
+    ),
 
   applyOtp: (payload: ApplyOtpPayload) =>
-    request.post<ResponseData<ApplyOtpResult>>('/v1/payment/atmos/apply', payload),
+    request.post<ResponseData<ApplyOtpResult>>(
+      '/v1/payment/atmos/apply',
+      payload,
+    ),
 
   listPaymentOrders: () =>
     request.get<ResponseData<PaymentOrderItem[]>>('/v1/payment/orders'),
 
   getOrderStatus: (orderId: string) =>
-    request.get<ResponseData<PaymentOrderItem>>(`/v1/payment/orders/${orderId}`),
+    request.get<ResponseData<PaymentOrderItem>>(
+      `/v1/payment/orders/${orderId}`,
+    ),
 };
 
 export default paymentService;

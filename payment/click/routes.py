@@ -16,7 +16,13 @@ def register(manager):
         except Exception:
             enabled = False
             configured = False
-        return get_json_result(data={"click": enabled, "click_configured": configured, "payme": False, "atmos": True})
+        try:
+            from payment.payme.config import get_config as get_payme_config
+            payme = get_payme_config()
+            payme_enabled = payme.enabled and payme.checkout_enabled
+        except Exception:
+            payme_enabled = False
+        return get_json_result(data={"click": enabled, "click_configured": configured, "payme": payme_enabled, "atmos": True})
 
     @manager.route("/quote", methods=["POST"])
     @login_required

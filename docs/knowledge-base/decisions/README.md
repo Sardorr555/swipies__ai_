@@ -38,3 +38,5 @@
 - [ADR-008](ADR-008-isolated-posthog-analytics.md): Isolated consent-gated PostHog collection and server-side reporting alongside existing landing analytics (2026-11-08; local implementation, no production enablement).
 
 - [ADR-20261204: Click Shop API](ADR-20261204-click-shop-api.md) — isolated provider package, atomic authoritative fulfillment and external-setup checkout gate.
+
+- [ADR-20261210: Atomic Payme purchases in the platform database](ADR-20261210-payme-production.md) — accepted; separate approved sandbox and production credentials, single-transaction purchase fulfillment.

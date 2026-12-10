@@ -171,3 +171,7 @@ Published to production by owner authorization: protected `/admin/acquisition`, 
 fixed-origin CTA handoff and read-only account matching. Main public landing
 unchanged; production release verified, main public landing unchanged. See [landing attribution](landing-acquisition.md)
 and [ADR-009](decisions/ADR-009-multi-landing-attribution.md).
+
+## Hosted payment fulfillment (2026-12-10)
+
+[Payme production](payme-production.md) and Click share authoritative purchase grants in `payment/billing.py`. Payme Merchant transactions and platform entitlements commit atomically in MySQL; its approved Node sandbox stays isolated. See [ADR](decisions/ADR-20261210-payme-production.md).

@@ -141,3 +141,7 @@ Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https:
 ## Click checkout enabled (2026-12-08)
 
 [Activation and verification](click-activation-20261208.md): owner saved the callback URLs; Click checkout flag enabled and public handlers verified. An actual payment remains untested.
+
+## Payme production update (2026-12-10)
+
+[Production Payme API](payme-production.md) is deployed after owner-confirmed test acceptance. Its official hosted window returned an unavailable supplier, so new Payme checkout is gated pending Payme activation/corrected identifiers. Atmos and Click remain available. Atomic platform fulfillment, production callbacks and the separate approved sandbox are ready. Six production RPC probes, 35 Payme tests, 27 Click tests, 30 Node tests, seven actual-model checks, build/lint and isolated browser checks passed. No actual charge was made.

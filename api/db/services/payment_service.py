@@ -823,6 +823,10 @@ class AtmosService:
         if user_id and order.user_id != user_id:
             return None
 
+        if order.gateway == "payme":
+            from payment.payme.platform import public_order
+            return public_order(order)
+
         if order.gateway == "click":
             from payment.click.platform import public_order
             return public_order(order)

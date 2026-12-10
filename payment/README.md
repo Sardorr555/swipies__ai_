@@ -1,5 +1,7 @@
 # Payment providers
 
+> Current production state (2026-12-10): Click is enabled; Payme production API is deployed but customer checkout is gated because its official page reports an unavailable supplier. Payme callbacks use atomic platform fulfillment and a private production key; Node remains the approved sandbox. See [production configuration and verification](../docs/knowledge-base/payme-production.md). Earlier setup-only descriptions below are historical.
+
 Prepared on the Oracle host on 2026-12-03 at `/home/ubuntu/swipies__ai_/payment`.
 
 ```text

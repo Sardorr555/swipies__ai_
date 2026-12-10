@@ -15,3 +15,7 @@ Source is also prepared on `codex/payment-providers-payme-click` alongside the e
 ## Click availability update (2026-12-08)
 
 The Click readiness flag is now enabled; its button uses the existing hosted-checkout handler. Earlier Coming soon / gated descriptions are historical. Payme platform checkout remains disabled. [Activation checks and limits](click-activation-20261208.md).
+
+## Current availability (2026-12-10)
+
+Atmos and Click remain enabled. Payme has the production API, official redirect handler and authenticated return polling implemented, but its readiness flag is off because the official Payme window reports an unavailable supplier. Enable only after Payme confirms the correct production cash register and the official window loads. See [Payme production](payme-production.md) for current verification and limits.

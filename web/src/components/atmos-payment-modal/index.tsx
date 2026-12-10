@@ -55,36 +55,99 @@ export function AtmosPaymentModal({
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [orderId, setOrderId] = useState('');
-  const [provider, setProvider] = useState<'click' | 'atmos'>('click');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [provider, setProvider] = useState<'click' | 'payme' | 'atmos'>(
+    'click',
+  );
   const [clickEnabled, setClickEnabled] = useState(false);
+  const [paymeEnabled, setPaymeEnabled] = useState(false);
   const [clickQuote, setClickQuote] = useState<any>(null);
   useEffect(() => {
-    paymentService.getPaymentProviders().then((res: any) => {
-      const enabled = Boolean(res?.data?.data?.click); setClickEnabled(enabled);
-      if (!enabled) setProvider('atmos');
-    }).catch(() => setProvider('atmos'));
+    paymentService
+      .getPaymentProviders()
+      .then((res: any) => {
+        const enabled = Boolean(res?.data?.data?.click);
+        setClickEnabled(enabled);
+        setPaymeEnabled(Boolean(res?.data?.data?.payme));
+        if (!enabled) setProvider('atmos');
+      })
+      .catch(() => setProvider('atmos'));
   }, []);
   useEffect(() => {
-    if (!open || provider !== 'click' || !clickEnabled) return;
+    if (
+      !open ||
+      provider === 'atmos' ||
+      !(provider === 'payme' ? paymeEnabled : clickEnabled)
+    )
+      return;
     let active = true;
     setClickQuote(null);
-    paymentService.getClickQuote({ purpose, plan_id: planId, months: 1, amount_usd: amountUsd, advertiser_id: advertiserId })
-      .then((res: any) => { if (active && res?.data?.code === 0) setClickQuote(res.data.data); });
-    return () => { active = false; };
-  }, [open, provider, clickEnabled, purpose, planId, amountUsd, advertiserId]);
-  const handleClickPay = async () => {
-    setLoading(true); setErrorMessage('');
+    (provider === 'payme'
+      ? paymentService.getPaymeQuote
+      : paymentService.getClickQuote)({
+      purpose,
+      plan_id: planId,
+      months: 1,
+      amount_usd: amountUsd,
+      advertiser_id: advertiserId,
+    }).then((res: any) => {
+      if (active && res?.data?.code === 0) setClickQuote(res.data.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    open,
+    provider,
+    clickEnabled,
+    paymeEnabled,
+    purpose,
+    planId,
+    amountUsd,
+    advertiserId,
+  ]);
+  const handleHostedPay = async () => {
+    if (
+      provider === 'atmos' ||
+      !(provider === 'payme' ? paymeEnabled : clickEnabled)
+    )
+      return;
+    setLoading(true);
+    setErrorMessage('');
+    const name = provider === 'payme' ? 'Payme' : 'Click';
     try {
-      const res: any = await paymentService.createClickPayment({ purpose, plan_id: planId, months: 1, amount_usd: amountUsd, advertiser_id: advertiserId });
-      if (res?.data?.code !== 0 || !res?.data?.data?.checkout_url) throw new Error(res?.data?.message || 'Click: не удалось создать заказ');
+      const payload = {
+        purpose,
+        plan_id: planId,
+        months: 1,
+        amount_usd: amountUsd,
+        advertiser_id: advertiserId,
+      };
+      const res: any = await (provider === 'payme'
+        ? paymentService.createPaymePayment(payload)
+        : paymentService.createClickPayment(payload));
+      if (res?.data?.code !== 0 || !res?.data?.data?.checkout_url)
+        throw new Error(
+          res?.data?.message || `${name}: не удалось создать заказ`,
+        );
       const url = new URL(res.data.data.checkout_url);
-      if (url.origin !== 'https://my.click.uz' || url.pathname !== '/services/pay/') throw new Error('Некорректный адрес Click');
+      const valid =
+        provider === 'payme'
+          ? url.origin === 'https://checkout.paycom.uz' &&
+            /^\/[A-Za-z0-9+/=]+$/.test(url.pathname) &&
+            !url.search &&
+            !url.hash
+          : url.origin === 'https://my.click.uz' &&
+            url.pathname === '/services/pay/';
+      if (!valid) throw new Error(`Некорректный адрес ${name}`);
       window.location.assign(url.href);
-    } catch (err: any) { setErrorMessage(err.message || 'Не удалось открыть Click'); }
-    finally { setLoading(false); }
+    } catch (err: any) {
+      setErrorMessage(err.message || `Не удалось открыть ${name}`);
+    } finally {
+      setLoading(false);
+    }
   };
   const [phoneMasked, setPhoneMasked] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
   const [isSms102Error, setIsSms102Error] = useState(false);
   const [, setSuccessData] = useState<any>(null);
 
@@ -103,8 +166,8 @@ export function AtmosPaymentModal({
       ? planId === 'plus'
         ? 20.0
         : planId === 'enterprise'
-        ? 99.0
-        : 40.0
+          ? 99.0
+          : 40.0
       : amountUsd || 50.0;
 
   const finalUsd = appliedPromo ? appliedPromo.final_amount_usd : baseUsd;
@@ -221,7 +284,11 @@ export function AtmosPaymentModal({
         setAppliedPromo(promoData);
         message.success(`Промокод "${promoData.code}" успешно применен!`);
       } else {
-        setErrorMessage(rawRes?.message || rawRes?.data?.message || 'Недействительный промокод');
+        setErrorMessage(
+          rawRes?.message ||
+            rawRes?.data?.message ||
+            'Недействительный промокод',
+        );
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Ошибка валидации промокода');
@@ -261,7 +328,11 @@ export function AtmosPaymentModal({
       const createCode = rawCreate?.code ?? rawCreate?.data?.code ?? 0;
       const createData = rawCreate?.data?.data ?? rawCreate?.data;
       if (createCode !== 0 || !createData?.order_id) {
-        setErrorMessage(rawCreate?.message || rawCreate?.data?.message || 'Ошибка создания платежного заказа');
+        setErrorMessage(
+          rawCreate?.message ||
+            rawCreate?.data?.message ||
+            'Ошибка создания платежного заказа',
+        );
         setLoading(false);
         return;
       }
@@ -279,7 +350,10 @@ export function AtmosPaymentModal({
       const preCode = rawPre?.code ?? rawPre?.data?.code ?? 0;
       const preData = rawPre?.data?.data ?? rawPre?.data;
       if (preCode !== 0 || !preData) {
-        const msgStr = rawPre?.message || rawPre?.data?.message || 'Ошибка при отправке СМС-кода.';
+        const msgStr =
+          rawPre?.message ||
+          rawPre?.data?.message ||
+          'Ошибка при отправке СМС-кода.';
         setErrorMessage(msgStr);
         if (msgStr.includes('102') || msgStr.toLowerCase().includes('смс')) {
           setIsSms102Error(true);
@@ -313,7 +387,11 @@ export function AtmosPaymentModal({
       });
       const preCode = rawPre?.code ?? rawPre?.data?.code ?? 0;
       if (preCode !== 0) {
-        setErrorMessage(rawPre?.message || rawPre?.data?.message || 'Ошибка повторной отправки кода.');
+        setErrorMessage(
+          rawPre?.message ||
+            rawPre?.data?.message ||
+            'Ошибка повторной отправки кода.',
+        );
       } else {
         message.success('Новый СМС-код отправлен на ваш номер');
         setCountdown(60);
@@ -329,7 +407,9 @@ export function AtmosPaymentModal({
   const handleConfirmOtp = async () => {
     const cleanOtp = otp.trim();
     if (cleanOtp.length < 4) {
-      setErrorMessage('Пожалуйста, введите проверочный код из СМС, отправленный на ваш телефон.');
+      setErrorMessage(
+        'Пожалуйста, введите проверочный код из СМС, отправленный на ваш телефон.',
+      );
       return;
     }
 
@@ -345,7 +425,11 @@ export function AtmosPaymentModal({
       const applyCode = rawApply?.code ?? rawApply?.data?.code ?? 0;
       const applyData = rawApply?.data?.data ?? rawApply?.data;
       if (applyCode !== 0 || applyData?.status !== 'paid') {
-        setErrorMessage(rawApply?.message || rawApply?.data?.message || 'Неверный СМС-код. Проверьте код, поступивший на телефон, и повторите.');
+        setErrorMessage(
+          rawApply?.message ||
+            rawApply?.data?.message ||
+            'Неверный СМС-код. Проверьте код, поступивший на телефон, и повторите.',
+        );
         setLoading(false);
         return;
       }
@@ -375,7 +459,10 @@ export function AtmosPaymentModal({
               <div>
                 <DialogTitle className="text-base font-bold flex items-center gap-2">
                   Atmos Эквайринг
-                  <Badge variant="outline" className="text-[10px] bg-blue-50/80 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] bg-blue-50/80 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                  >
                     Мгновенно
                   </Badge>
                 </DialogTitle>
@@ -394,7 +481,9 @@ export function AtmosPaymentModal({
               {purpose === 'subscription_upgrade' ? (
                 <>
                   <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span>Тариф: <strong>Swipies {planId?.toUpperCase()}</strong></span>
+                  <span>
+                    Тариф: <strong>Swipies {planId?.toUpperCase()}</strong>
+                  </span>
                 </>
               ) : (
                 <>
@@ -406,11 +495,17 @@ export function AtmosPaymentModal({
             <div className="text-right">
               {appliedPromo && appliedPromo.discount_usd > 0 ? (
                 <div className="flex items-center gap-1.5">
-                  <span className="line-through text-muted-foreground text-xs">${baseUsd.toFixed(2)}</span>
-                  <span className="font-bold text-emerald-600 text-sm">${finalUsd.toFixed(2)} USD</span>
+                  <span className="line-through text-muted-foreground text-xs">
+                    ${baseUsd.toFixed(2)}
+                  </span>
+                  <span className="font-bold text-emerald-600 text-sm">
+                    ${finalUsd.toFixed(2)} USD
+                  </span>
                 </div>
               ) : (
-                <span className="font-bold text-foreground text-sm">${baseUsd.toFixed(2)} USD</span>
+                <span className="font-bold text-foreground text-sm">
+                  ${baseUsd.toFixed(2)} USD
+                </span>
               )}
             </div>
           </div>
@@ -429,12 +524,17 @@ export function AtmosPaymentModal({
           )}
 
           <div className="flex justify-between items-baseline pt-2 border-t border-blue-100/90 dark:border-blue-900/50">
-            <span className="text-xs text-muted-foreground font-medium">К списанию в UZS:</span>
+            <span className="text-xs text-muted-foreground font-medium">
+              К списанию в UZS:
+            </span>
             <div className="text-right">
               <span className="text-xl font-extrabold text-blue-700 dark:text-blue-400 tracking-tight">
-                {computedUzs.toLocaleString()} <span className="text-xs font-semibold">UZS</span>
+                {computedUzs.toLocaleString()}{' '}
+                <span className="text-xs font-semibold">UZS</span>
               </span>
-              <div className="text-[10px] text-muted-foreground">Курс: 1 USD = {EXCHANGE_RATE.toLocaleString()} UZS</div>
+              <div className="text-[10px] text-muted-foreground">
+                Курс: 1 USD = {EXCHANGE_RATE.toLocaleString()} UZS
+              </div>
             </div>
           </div>
 
@@ -478,7 +578,9 @@ export function AtmosPaymentModal({
             <p className="text-[11px] leading-relaxed pl-6">{errorMessage}</p>
             {isSms102Error && (
               <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200">
-                💡 <strong>Совет:</strong> Убедитесь, что на вашей карте Uzcard/Humo подключена услуга СМС-информирования через банкомат или мобильное приложение вашего банка.
+                💡 <strong>Совет:</strong> Убедитесь, что на вашей карте
+                Uzcard/Humo подключена услуга СМС-информирования через банкомат
+                или мобильное приложение вашего банка.
               </div>
             )}
           </div>
@@ -488,17 +590,65 @@ export function AtmosPaymentModal({
           <div className="space-y-3" data-testid="payment-provider-selector">
             <p className="text-sm font-semibold">Способ оплаты</p>
             <div className="grid grid-cols-3 gap-2">
-              <Button type="button" variant={provider === 'click' ? 'default' : 'outline'} disabled={!clickEnabled || loading} onClick={() => { setProvider('click'); setAppliedPromo(null); }}>Click</Button>
-              <Button type="button" variant="outline" disabled>Payme</Button>
-              <Button type="button" variant={provider === 'atmos' ? 'default' : 'outline'} disabled={loading} onClick={() => setProvider('atmos')}>Atmos</Button>
+              <Button
+                type="button"
+                variant={provider === 'click' ? 'default' : 'outline'}
+                disabled={!clickEnabled || loading}
+                onClick={() => {
+                  setProvider('click');
+                  setAppliedPromo(null);
+                }}
+              >
+                Click
+              </Button>
+              <Button
+                type="button"
+                variant={provider === 'payme' ? 'default' : 'outline'}
+                disabled={!paymeEnabled || loading}
+                onClick={() => {
+                  setProvider('payme');
+                  setAppliedPromo(null);
+                }}
+              >
+                Payme
+              </Button>
+              <Button
+                type="button"
+                variant={provider === 'atmos' ? 'default' : 'outline'}
+                disabled={loading}
+                onClick={() => setProvider('atmos')}
+              >
+                Atmos
+              </Button>
             </div>
           </div>
         )}
-        {step === 'card' && provider === 'click' && (
+        {step === 'card' && (provider === 'click' || provider === 'payme') && (
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">Оплата на официальной странице Click. Данные карты вводятся там. Без автоматических списаний.</p>
-            {clickQuote && <p className="text-lg font-bold">{Number(clickQuote.amount_uzs).toLocaleString()} UZS</p>}
-            <Button type="button" className="w-full" disabled={loading || !clickEnabled || !clickQuote} onClick={handleClickPay}>{loading ? 'Переходим…' : 'Продолжить с Click ↗'}</Button>
+            <p className="text-sm text-muted-foreground">
+              Оплата на официальной странице{' '}
+              {provider === 'payme' ? 'Payme' : 'Click'}. Данные карты вводятся
+              там. Без автоматических списаний.
+            </p>
+            {clickQuote && (
+              <p className="text-lg font-bold">
+                {Number(clickQuote.amount_uzs).toLocaleString()} UZS
+              </p>
+            )}
+            <Button
+              type="button"
+              className="w-full"
+              disabled={
+                loading ||
+                !(provider === 'payme' ? paymeEnabled : clickEnabled) ||
+                !clickQuote
+              }
+              onClick={handleHostedPay}
+            >
+              {loading
+                ? 'Переходим…'
+                : `Продолжить с ${provider === 'payme' ? 'Payme' : 'Click'} ↗`}
+            </Button>
           </div>
         )}
         {/* STEP 1: Direct Card Input */}
@@ -507,10 +657,14 @@ export function AtmosPaymentModal({
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
                 <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <CreditCard className="h-3.5 w-3.5 text-muted-foreground" /> Номер банковской карты
+                  <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />{' '}
+                  Номер банковской карты
                 </label>
                 {cardNetwork && (
-                  <Badge variant="outline" className={`text-[10px] font-bold px-2 py-0.5 ${cardNetwork.bg}`}>
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] font-bold px-2 py-0.5 ${cardNetwork.bg}`}
+                  >
                     {cardNetwork.badge}
                   </Badge>
                 )}
@@ -527,13 +681,17 @@ export function AtmosPaymentModal({
                 <span className="flex items-center gap-1">
                   Поддерживаются: Uzcard, Humo, Visa, MC
                 </span>
-                <span className="font-mono text-[10px]">{cleanCard.length}/16</span>
+                <span className="font-mono text-[10px]">
+                  {cleanCard.length}/16
+                </span>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground">Срок действия (ММ/ГГ)</label>
+                <label className="text-xs font-bold text-foreground">
+                  Срок действия (ММ/ГГ)
+                </label>
                 <Input
                   placeholder="12/28"
                   value={expiry}
@@ -551,12 +709,19 @@ export function AtmosPaymentModal({
             </div>
 
             <DialogFooter className="pt-3 gap-2 sm:gap-0">
-              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading} className="h-10 text-xs">
+              <Button
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={loading}
+                className="h-10 text-xs"
+              >
                 Отмена
               </Button>
               <Button
                 onClick={handlePay}
-                disabled={loading || cleanCard.length !== 16 || expiry.length !== 5}
+                disabled={
+                  loading || cleanCard.length !== 16 || expiry.length !== 5
+                }
                 className="bg-blue-600 hover:bg-blue-700 text-white font-bold h-10 text-xs flex items-center gap-2 shadow-md shadow-blue-500/20"
               >
                 {loading ? (
@@ -584,12 +749,15 @@ export function AtmosPaymentModal({
                 <span>Подтверждение через СМС</span>
               </div>
               <p className="text-[11px] leading-relaxed">
-                Банк отправил 6-значный проверочный код на ваш телефон <strong>{phoneMasked}</strong>. Введите полученный из СМС код:
+                Банк отправил 6-значный проверочный код на ваш телефон{' '}
+                <strong>{phoneMasked}</strong>. Введите полученный из СМС код:
               </p>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-foreground">Код из СМС-сообщения</label>
+              <label className="text-xs font-bold text-foreground">
+                Код из СМС-сообщения
+              </label>
               <Input
                 placeholder="123456"
                 value={otp}
@@ -604,7 +772,9 @@ export function AtmosPaymentModal({
               <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
                 <span className="flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
-                  {countdown > 0 ? `Повтор через ${countdown}с` : 'Код не пришел?'}
+                  {countdown > 0
+                    ? `Повтор через ${countdown}с`
+                    : 'Код не пришел?'}
                 </span>
                 <Button
                   type="button"
@@ -658,7 +828,9 @@ export function AtmosPaymentModal({
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-lg font-extrabold text-foreground">Оплата успешно проведена!</h3>
+              <h3 className="text-lg font-extrabold text-foreground">
+                Оплата успешно проведена!
+              </h3>
               <p className="text-xs text-muted-foreground">
                 {purpose === 'subscription_upgrade'
                   ? `Ваш тариф успешно обновлен до ${planId?.toUpperCase()}. Все привилегии активированы.`
@@ -670,20 +842,30 @@ export function AtmosPaymentModal({
             {purpose === 'subscription_upgrade' && (
               <div className="rounded-xl border bg-emerald-50/40 p-3 text-left text-xs space-y-1.5 dark:bg-emerald-950/20 dark:border-emerald-900/40">
                 <div className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" /> Активированные преимущества:
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" />{' '}
+                  Активированные преимущества:
                 </div>
                 <ul className="space-y-1 text-[11px] text-muted-foreground pl-1">
                   <li className="flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span><strong>100% Ad-Free AI:</strong> Реклама в ответах LLM полностью отключена</span>
+                    <span>
+                      <strong>100% Ad-Free AI:</strong> Реклама в ответах LLM
+                      полностью отключена
+                    </span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span><strong>Clean Output:</strong> Водяной знак Swipies удален из ответов</span>
+                    <span>
+                      <strong>Clean Output:</strong> Водяной знак Swipies удален
+                      из ответов
+                    </span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span><strong>BYOK доступ:</strong> Разблокированы все премиальные модели</span>
+                    <span>
+                      <strong>BYOK доступ:</strong> Разблокированы все
+                      премиальные модели
+                    </span>
                   </li>
                 </ul>
               </div>
@@ -698,7 +880,9 @@ export function AtmosPaymentModal({
               </div>
               <div className="flex justify-between">
                 <span>Номер заказа:</span>
-                <span className="text-foreground font-semibold">#{orderId.substring(0, 14)}</span>
+                <span className="text-foreground font-semibold">
+                  #{orderId.substring(0, 14)}
+                </span>
               </div>
             </div>
 

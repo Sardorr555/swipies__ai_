@@ -69,6 +69,7 @@ services:
       - ../api:/ragflow/api
       - ../payment:/ragflow/payment:ro
       - /etc/swipies-click:/etc/swipies-click:ro
+      - /etc/swipies-payme/production.env:/etc/swipies-payme/production.env:ro
       - ../admin:/ragflow/admin
       - ../common:/ragflow/common
       - ../rag:/ragflow/rag
@@ -149,6 +150,7 @@ services:
       - ../api:/ragflow/api
       - ../payment:/ragflow/payment:ro
       - /etc/swipies-click:/etc/swipies-click:ro
+      - /etc/swipies-payme/production.env:/etc/swipies-payme/production.env:ro
       - ../admin:/ragflow/admin
       - ../common:/ragflow/common
       - ../crawler:/ragflow/crawler
@@ -223,4 +225,3 @@ services:
     networks:
       - ragflow
     restart: unless-stopped
-
