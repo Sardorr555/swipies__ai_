@@ -100,3 +100,29 @@ class AtmosHostedTests(unittest.TestCase):
         o = self.f.order(); o.external_transaction_id = '99999'; o.gateway = 'atmos'; o.save()
         for payload in [{}, {'transaction_id': 'not-a-number'}, {'transaction_id': 99999}, {'transaction_id': 100000}]:
             self.assertIsNone(hosted.callback(payload))
+
+
+class LegacyCardBoundaryTests(unittest.TestCase):
+    def invoke(self, method, args):
+        import ast
+        from types import SimpleNamespace
+        source = Path(__file__).resolve().parents[2] / 'api/db/services/payment_service.py'
+        tree = ast.parse(source.read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'AtmosService')
+        function = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == method)
+        function.decorator_list = []
+        module = ast.Module(body=[ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0), function], type_ignores=[])
+        ast.fix_missing_locations(module)
+        order = SimpleNamespace(id='owned-order', user_id='owner', gateway='atmos', metadata={'checkout_mode': 'hosted'}, status='pending')
+        model = SimpleNamespace(id='', get_or_none=lambda *a: order)
+        namespace = {'PaymentOrder': model}
+        exec(compile(module, '<actual-legacy-atmos-handler>', 'exec'), namespace)
+        service = type('LegacyService', (), {method: classmethod(namespace[method]), '_get_config': classmethod(lambda cls: {})})
+        result = getattr(service, method)(**args)
+        self.assertFalse(result[0]); self.assertIn('официальную страницу Atmos', result[1])
+
+    def test_legacy_preapply_cannot_take_over_hosted_order(self):
+        self.invoke('pre_apply_card', {'order_id': 'owned-order', 'card_number': '0000000000000000', 'expiry': '12/30', 'user_id': 'owner'})
+
+    def test_legacy_otp_cannot_fulfill_hosted_order(self):
+        self.invoke('apply_otp', {'order_id': 'owned-order', 'otp': '000000', 'user_id': 'owner'})

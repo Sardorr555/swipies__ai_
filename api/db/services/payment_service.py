@@ -425,6 +425,9 @@ class AtmosService:
         order = PaymentOrder.get_or_none(PaymentOrder.id == order_id)
         if not order:
             return False, "Заказ на оплату не найден.", None
+        if (order.metadata or {}).get("checkout_mode") == "hosted":
+            return False, "Для этого заказа используйте официальную страницу Atmos.", None
+
         if order.gateway != "atmos":
             return False, "Для этого заказа используется другая платёжная система.", None
 
@@ -532,6 +535,9 @@ class AtmosService:
         order = PaymentOrder.get_or_none(PaymentOrder.id == order_id)
         if not order:
             return False, "Заказ на оплату не найден.", None
+        if (order.metadata or {}).get("checkout_mode") == "hosted":
+            return False, "Для этого заказа используйте официальную страницу Atmos.", None
+
         if order.gateway != "atmos":
             return False, "Для этого заказа используется другая платёжная система.", None
 
