@@ -19,3 +19,7 @@ The Click readiness flag is now enabled; its button uses the existing hosted-che
 ## Current availability (2026-12-10)
 
 Atmos and Click remain enabled. Payme has the production API, official redirect handler and authenticated return polling implemented, but its readiness flag is off because the official Payme window reports an unavailable supplier. Enable only after Payme confirms the correct production cash register and the official window loads. See [Payme production](payme-production.md) for current verification and limits.
+
+## Official checkout correction (2026-12-11)
+
+[Click transport and hosted Atmos checkout](checkout-hosted-fix.md): explicit HTTP purchase bodies fix the reproduced Click rejection; card/OTP forms were removed from both purchase entry points, authoritative quotes and official provider redirects are shared. The official Click page was verified. Atmos API connectivity currently times out from Oracle before authentication; its hosted handoff is implemented but not verified with a real provider draft. Payme remains gated. No charge was made.

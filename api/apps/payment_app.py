@@ -210,3 +210,29 @@ async def atmos_webhook():
     except Exception as e:
         logger.warning(f"[Atmos Webhook Error] {e}")
         return get_json_result(data={"received": False, "error": str(e)})
+
+
+@manager.route("/atmos/hosted", methods=["POST"])
+@login_required
+async def create_atmos_hosted():
+    from payment import atmos_hosted
+    try:
+        return get_json_result(data=atmos_hosted.create_order(current_user.id, getattr(current_user, "tenant_id", None) or current_user.id, current_user.email, await get_request_json()))
+    except ValueError as error:
+        return get_data_error_result(message=str(error))
+
+
+@manager.route("/atmos/hosted-callback", methods=["POST"])
+async def atmos_hosted_callback():
+    from payment import atmos_hosted
+    if request.content_length and request.content_length > 16384:
+        return {"status": 0, "message": "Invalid notification"}, 400
+    payload = await get_request_json()
+    try:
+        result = atmos_hosted.callback(payload)
+        if result is None:
+            # Nginx forwards unknown legacy transactions to the existing Node handler.
+            return {"status": 0, "message": "Legacy transaction"}, 404
+        return {"status": 1, "message": "Successfully"} if result else ({"status": 0, "message": "Payment not confirmed"}, 409)
+    except ValueError:
+        return {"status": 0, "message": "Payment verification failed"}, 409

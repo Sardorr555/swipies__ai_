@@ -823,6 +823,10 @@ class AtmosService:
         if user_id and order.user_id != user_id:
             return None
 
+        if order.gateway == "atmos" and (order.metadata or {}).get("checkout_mode") == "hosted":
+            from payment import atmos_hosted
+            return atmos_hosted.own_order(order_id, user_id)
+
         if order.gateway == "payme":
             from payment.payme.platform import public_order
             return public_order(order)

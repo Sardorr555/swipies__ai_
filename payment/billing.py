@@ -55,7 +55,7 @@ def quote(payload):
 
 
 def create_purchase(r, repo, user_id, tenant_id, email, payload, gateway):
-    if gateway not in ["click", "payme"]:
+    if gateway not in ["click", "payme", "atmos"]:
         raise ValueError("Unsupported gateway")
     allowed = {"purpose", "plan_id", "months", "license_name", "amount_uzs", "amount_usd", "advertiser_id", "promo_code", "lang"}
     if not isinstance(payload, dict) or set(payload) - allowed:
@@ -95,7 +95,7 @@ def create_purchase(r, repo, user_id, tenant_id, email, payload, gateway):
 
 
 def fulfill_purchase(r, order, external_id, gateway, gateway_response):
-    if order.gateway != gateway or gateway not in ["click", "payme"] or not external_id.startswith(gateway + ":"):
+    if order.gateway != gateway or gateway not in ["click", "payme", "atmos"] or not external_id.startswith(gateway + ":"):
         raise ValueError("Payment gateway mismatch")
     def locked(query):
         return query if isinstance(r.db, peewee.SqliteDatabase) else query.for_update()
@@ -142,7 +142,7 @@ def fulfill_purchase(r, order, external_id, gateway, gateway_response):
         advertiser.update_time = now_ts
         advertiser.save()
         r.AdTransaction.create(id=uuid.uuid4().hex, advertiser_id=advertiser.id, amount=order.amount_usd, type="deposit",
-                               description="Пополнение через " + ("Click" if gateway == "click" else "Payme"), reference_id=order.id, create_time=now_ts, update_time=now_ts)
+                               description="Пополнение через " + {"click": "Click", "payme": "Payme", "atmos": "Atmos"}[gateway], reference_id=order.id, create_time=now_ts, update_time=now_ts)
     else:
         raise ValueError("Unsupported fulfillment purpose")
     r.Ledger.create(id=uuid.uuid4().hex, transaction_id=external_id, user_id=order.user_id, tenant_id=order.tenant_id,

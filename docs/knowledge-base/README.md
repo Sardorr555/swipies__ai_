@@ -145,3 +145,11 @@ Owner-authorized [isolated Payme runtime](payme-runtime.md) is active at `https:
 ## Payme production update (2026-12-10)
 
 [Production Payme API](payme-production.md) is deployed after owner-confirmed test acceptance. Its official hosted window returned an unavailable supplier, so new Payme checkout is gated pending Payme activation/corrected identifiers. Atmos and Click remain available. Atomic platform fulfillment, production callbacks and the separate approved sandbox are ready. Six production RPC probes, 35 Payme tests, 27 Click tests, 30 Node tests, seven actual-model checks, build/lint and isolated browser checks passed. No actual charge was made.
+
+## Meta messaging (2026-12-10)
+
+See [Instagram Direct and WhatsApp](meta-channels.md) and [ADR](decisions/ADR-20261210-meta-channels.md) for the in-backend webhook, durable Redis queues and external activation dependencies.
+
+## Official checkout correction (2026-12-11)
+
+[Click transport and hosted Atmos checkout](checkout-hosted-fix.md): explicit HTTP purchase bodies fix the reproduced Click rejection; card/OTP forms were removed from both purchase entry points, authoritative quotes and official provider redirects are shared. The official Click page was verified. Atmos API connectivity currently times out from Oracle before authentication; its hosted handoff is implemented but not verified with a real provider draft. Payme remains gated. No charge was made.
