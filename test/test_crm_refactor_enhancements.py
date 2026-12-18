@@ -100,6 +100,7 @@ class TestCRMRefactorEnhancements:
         mock_conn.status = "active"
         mock_conn.name = "Test amoCRM"
         mock_conn.id = "conn-123"
+        mock_conn.tenant_id = "tenant-1"
 
         monkeypatch.setattr(CRMConnectionService, "get_by_id_and_tenant", lambda c_id, t_id: (True, mock_conn))
 

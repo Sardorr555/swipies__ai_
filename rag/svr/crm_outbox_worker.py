@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from api.db.services.crm_service import CRMConnectionService, CRMOutboxService
 from api.db.crm_models import CRMConnection, CRMOutbox
-from api.crm.base import CRMProviderRegistry
+from api.crm.base import CRMProviderRegistry, CRMWriteUnconfirmed
 from api.crm.clients.amocrm import AmoCRMTokenRevokedError
 from api.crm.license_gate import check_crm_license_access, CRMLicenseGate
 
@@ -80,6 +80,8 @@ class CRMOutboxWorker:
 
     def process_task(self, task: CRMOutbox) -> bool:
         """Process a single leased outbox task."""
+        if not CRMOutboxService.renew_lease(task, self.worker_id, self.lease_duration):
+            return False
         ok, conn = CRMConnectionService.get_by_id_and_tenant(task.connection_id, task.tenant_id)
         if not ok or not conn:
             err_msg = f"CRM connection '{task.connection_id}' not found for tenant '{task.tenant_id}'"
@@ -111,6 +113,7 @@ class CRMOutboxWorker:
 
         try:
             config = CRMConnectionService.get_decrypted_config(conn)
+            config["crm_type"] = conn.crm_type
             config["id"] = conn.id
             config["connection_id"] = conn.id
             config["tenant_id"] = conn.tenant_id
@@ -120,7 +123,20 @@ class CRMOutboxWorker:
             result = provider.create_lead(connection_config=config, lead_data=task.lead_data)
 
             external_lead_id = result.get("lead_id") if isinstance(result, dict) else None
-            CRMOutboxService.complete_task(task.id, self.worker_id, external_id=external_lead_id)
+            if (not isinstance(result, dict) or result.get("supported") is False
+                    or result.get("success") is False or result.get("status", "success") != "success"
+                    or not external_lead_id or str(external_lead_id).strip().lower() in {"", "none", "false", "null", "0"}):
+                CRMOutboxService.park_task(task.id, self.worker_id, reason="Unconfirmed lead creation. Check CRM before retry.", manual_review=True)
+                self.failed_count += 1
+                return False
+            try:
+                completed = CRMOutboxService.complete_task(task.id, self.worker_id, external_id=external_lead_id)
+            except Exception as exc:
+                raise CRMWriteUnconfirmed("CRM accepted lead but local confirmation failed") from exc
+            if not completed:
+                logger.warning("Lead confirmed but lease changed for outbox task %s", task.id)
+                self.failed_count += 1
+                return False
             logger.info(
                 "CRM outbox task %s successfully dispatched to %s (external_id=%s)",
                 task.id,
@@ -130,15 +146,20 @@ class CRMOutboxWorker:
             self.processed_count += 1
             return True
 
-        except AmoCRMTokenRevokedError as e:
-            logger.error("AmoCRM token revoked for connection %s: %s. Parking task %s.", conn.id, e, task.id)
-            CRMOutboxService.park_task(task.id, self.worker_id, reason=f"AmoCRM token revoked: {e}", delay_seconds=300)
+        except CRMWriteUnconfirmed:
+            CRMOutboxService.park_task(task.id, self.worker_id, reason="Check CRM before retrying creation.", manual_review=True)
             self.failed_count += 1
             return False
-
-        except Exception as e:
-            logger.warning("CRM outbox task %s dispatch failed (will retry): %s", task.id, e)
-            CRMOutboxService.fail_task(task.id, self.worker_id, error_msg=str(e), backoff_base_seconds=10)
+        except AmoCRMTokenRevokedError:
+            logger.warning("Reauthorization required for connection %s, task %s", conn.id, task.id)
+            CRMOutboxService.park_task(task.id, self.worker_id, reason="AmoCRM token revoked", delay_seconds=300)
+            self.failed_count += 1
+            return False
+        except Exception as exc:
+            # Provider messages may include personal data or the inbound webhook URL.
+            error = type(exc).__name__
+            logger.warning("CRM task %s dispatch failed (%s)", task.id, error)
+            CRMOutboxService.fail_task(task.id, self.worker_id, error_msg=error, backoff_base_seconds=10)
             self.failed_count += 1
             return False
 

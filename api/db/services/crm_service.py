@@ -16,7 +16,6 @@
 import logging
 import os
 import re
-import time
 from typing import Optional, Tuple, List, Dict, Any
 
 from api.db.db_models import DB
@@ -25,11 +24,15 @@ from api.db.services.common_service import CommonService
 from api.utils.key_crypto import (
     encrypt_connector_config,
     decrypt_connector_config,
+    merge_updated_connector_config,
 )
 from common.misc_utils import get_uuid
 from common.time_utils import current_timestamp
 
 logger = logging.getLogger(__name__)
+CRM_SOURCES = frozenset({"amocrm", "kommo", "bitrix24", "bitrix24_onprem", "1c_odata", "1c", "hubspot"})
+SYNC_INTERVALS = {"15m": 15, "1h": 60, "6h": 360, "24h": 1440, "manual": 0}
+WRITE_FLAGS = ("management_enabled", "enable_management", "allow_write", "allow_crm_actions")
 
 
 class CRMConnectionService(CommonService):
@@ -60,40 +63,104 @@ class CRMConnectionService(CommonService):
         return list(query.order_by(cls.model.create_time.desc()))
 
     @classmethod
+    def _linked_fields(cls, connector):
+        source = connector.source
+        if source not in CRM_SOURCES:
+            raise ValueError("Unsupported CRM source")
+        cfg = decrypt_connector_config(connector.config or {})
+        credentials = cfg.get("credentials") or cfg
+        if not isinstance(credentials, dict):
+            raise ValueError("Invalid CRM credentials")
+        data = dict(credentials)
+        for key in (*WRITE_FLAGS, "pipeline_id", "dealstage", "phone_region", "default_phone_region"):
+            if key in cfg:
+                data[key] = cfg[key]
+        if source in {"amocrm", "kommo"}:
+            crm_type, auth = "amocrm", "oauth2"
+            data["subdomain"] = data.get("subdomain") or data.get("base_domain", "")
+            if source == "kommo":
+                data["zone"] = "kommo.com"
+        elif source in {"1c_odata", "1c"}:
+            crm_type, auth = "1c_odata", "basic"
+        elif source == "hubspot":
+            crm_type, auth = "hubspot", "oauth2"
+        else:
+            crm_type, auth = source, "webhook"
+            data.setdefault("default_phone_region", data.get("phone_region") or "RU")
+        return dict(id=connector.id, tenant_id=connector.tenant_id, name=connector.name,
+                    crm_type=crm_type, auth_type=auth, config=data)
+
+    @classmethod
     def _mirror_connector_to_connection(cls, connector: Any, tenant_id: str) -> Optional[CRMConnection]:
-        """Helper to mirror a Connector from ConnectorService into a CRMConnection record."""
-        try:
-            conn_id = getattr(connector, "id", None)
-            if conn_id:
-                ok, existing = cls.get_by_id_and_tenant(conn_id, tenant_id)
-                if ok and existing:
-                    return existing
-
-            creds = (connector.config or {}).get("credentials") or connector.config or {}
-            source = getattr(connector, "source", "")
-            crm_type = "amocrm" if source in {"amocrm", "kommo"} else ("1c_odata" if source in {"1c_odata", "1c"} else ("hubspot" if source == "hubspot" else "bitrix24"))
-            auth_type = "oauth2" if crm_type in {"amocrm", "hubspot"} else ("basic" if crm_type == "1c_odata" else "webhook")
-            crm_cfg = dict(creds)
-            if isinstance(connector.config, dict) and "management_enabled" in connector.config:
-                crm_cfg["management_enabled"] = connector.config["management_enabled"]
-
-            if crm_type == "amocrm":
-                crm_cfg.setdefault("base_domain", creds.get("subdomain", ""))
-            elif crm_type == "bitrix24":
-                crm_cfg["webhook_url"] = creds.get("webhook_url") or creds.get("access_token", "")
-                crm_cfg.setdefault("default_phone_region", creds.get("phone_region", "RU"))
-
-            return cls.save_connection(
-                tenant_id=tenant_id,
-                name=getattr(connector, "name", None) or f"{crm_type.upper()} Connector",
-                crm_type=crm_type,
-                auth_type=auth_type,
-                config=crm_cfg,
-                connection_id=conn_id,
-            )
-        except Exception as e:
-            logger.warning("Failed to mirror connector %s to CRMConnection: %s", getattr(connector, "id", None), e)
+        if connector.tenant_id != tenant_id or connector.source not in CRM_SOURCES:
             return None
+        existing = cls.model.get_or_none(cls.model.id == connector.id, cls.model.tenant_id == tenant_id)
+        if existing:
+            return existing
+        fields = cls._linked_fields(connector)
+        fields["connection_id"] = fields.pop("id")
+        return cls.save_connection(**fields)
+
+    @classmethod
+    def save_linked_connector(cls, fields, *, create=False):
+        """Persist the data source and its live CRM view together, including masked UI edits."""
+        from api.db.db_models import Connector
+        values = dict(fields)
+        if not isinstance(values.get("config"), dict):
+            raise ValueError("Invalid connector configuration")
+        frequency = values["config"].get("sync_frequency")
+        if frequency is not None:
+            if frequency not in SYNC_INTERVALS:
+                raise ValueError("Unknown CRM sync interval")
+            values["refresh_freq"] = SYNC_INTERVALS[frequency]
+        with Connector._meta.database.atomic():
+            if create:
+                values["config"] = encrypt_connector_config(values["config"])
+                connector = Connector.create(**values)
+                previous = {}
+            else:
+                cid = values.pop("id")
+                Connector.update(status=Connector.status).where(Connector.id == cid).execute()
+                connector = Connector.get_by_id(cid)
+                previous = cls._linked_fields(connector)["config"]
+                values["config"] = merge_updated_connector_config(connector.config, values["config"])
+                Connector.update(**values).where(Connector.id == cid).execute()
+                connector = Connector.get_by_id(cid)
+            mirror = cls._linked_fields(connector)
+            cfg = mirror.pop("config")
+            row = cls.model.get_or_none(cls.model.id == connector.id)
+            if not row:
+                cls.model.create(**mirror, config=encrypt_connector_config(cfg))
+                return
+            if row.tenant_id != connector.tenant_id:
+                raise ValueError("Mismatched CRM owner")
+            # Rotated credentials may be newer than the masked settings form.
+            changed = {k: v for k, v in cfg.items() if k not in previous or previous[k] != v}
+            if not changed:
+                return
+            updated = {**cls.get_decrypted_config(row), **changed}
+            creds_changed = any(k in changed for k in ("access_token", "refresh_token", "webhook_url", "password"))
+            status = "active" if row.status == "reauth_required" and creds_changed else row.status
+            count = cls.model.update(config=encrypt_connector_config(updated), status=status,
+                                     token_version=cls.model.token_version + 1).where(
+                cls.model.id == row.id, cls.model.tenant_id == row.tenant_id,
+                cls.model.token_version == row.token_version, cls.model.status == row.status).execute()
+            if not count:
+                raise RuntimeError("Concurrent CRM change")
+            from api.crm.base import CRMProviderBase
+            if status == "active" and CRMProviderBase.is_management_enabled(updated):
+                CRMOutbox.update(status="PENDING", next_retry_at=current_timestamp()).where(
+                    CRMOutbox.tenant_id == row.tenant_id, CRMOutbox.connection_id == row.id,
+                    CRMOutbox.status == "PARKED").execute()
+
+    @classmethod
+    def delete_linked_connector(cls, connector):
+        from api.db.db_models import Connector
+        with Connector._meta.database.atomic():
+            cls.model.delete().where(cls.model.id == connector.id,
+                                     cls.model.tenant_id == connector.tenant_id).execute()
+            Connector.delete().where(Connector.id == connector.id,
+                                     Connector.tenant_id == connector.tenant_id).execute()
 
     @classmethod
     @DB.connection_context()
@@ -102,6 +169,7 @@ class CRMConnectionService(CommonService):
         tenant_id: str,
         connection_id: Optional[str] = None,
         require_management: bool = False,
+        for_lead: bool = False,
     ) -> Tuple[bool, Optional[CRMConnection]]:
         """Resolve active CRM connection for tenant by explicit ID or first active connection.
         
@@ -111,44 +179,33 @@ class CRMConnectionService(CommonService):
         if not tenant_id:
             return False, None
 
-        conn: Optional[CRMConnection] = None
+        def suitable(row):
+            return (row is not None and row.tenant_id == tenant_id and row.status == "active"
+                    and (not for_lead or row.crm_type not in {"1c", "1c_odata"})
+                    and (not require_management or cls.is_management_enabled(row)))
 
         if connection_id:
-            ok, found_conn = cls.get_by_id_and_tenant(connection_id, tenant_id)
-            if ok and found_conn and found_conn.status == "active":
-                conn = found_conn
-            else:
-                try:
-                    from api.db.services.connector_service import ConnectorService
-                    ok_c, connector = ConnectorService.get_by_id(connection_id)
-                    if ok_c and connector and getattr(connector, "tenant_id", None) == tenant_id:
-                        conn = cls._mirror_connector_to_connection(connector, tenant_id)
-                except Exception as e:
-                    logger.debug("Connector fallback by id failed: %s", e)
+            found, row = cls.get_by_id_and_tenant(connection_id, tenant_id)
+            if found:
+                return (True, row) if suitable(row) else (False, None)
         else:
-            conns = cls.query_by_tenant(tenant_id, status="active")
-            if conns:
-                conn = conns[0]
-            else:
-                try:
-                    from api.db.services.connector_service import ConnectorService
-                    connectors = ConnectorService.query(tenant_id=tenant_id)
-                    crm_connectors = [
-                        c for c in connectors
-                        if getattr(c, "source", None) in {"amocrm", "bitrix24", "bitrix24_onprem", "1c_odata", "1c", "kommo", "hubspot"}
-                    ]
-                    if crm_connectors:
-                        conn = cls._mirror_connector_to_connection(crm_connectors[0], tenant_id)
-                except Exception as e:
-                    logger.debug("Connector discovery fallback failed: %s", e)
+            for row in cls.query_by_tenant(tenant_id, status="active"):
+                if suitable(row):
+                    return True, row
 
-        if not conn:
-            return False, None
-
-        if require_management and not cls.is_management_enabled(conn):
-            return False, None
-
-        return True, conn
+        from api.db.services.connector_service import ConnectorService
+        if connection_id:
+            ok, row = ConnectorService.get_by_id(connection_id)
+            candidates = [row] if ok and row else []
+        else:
+            candidates = ConnectorService.query(tenant_id=tenant_id)
+        for connector in candidates:
+            if connector.tenant_id != tenant_id or connector.source not in CRM_SOURCES:
+                continue
+            row = cls._mirror_connector_to_connection(connector, tenant_id)
+            if suitable(row):
+                return True, row
+        return False, None
 
     @classmethod
     @DB.connection_context()
@@ -201,14 +258,11 @@ class CRMConnectionService(CommonService):
         """
         if merge:
             ok, conn = cls.get_by_id_and_tenant(connection_id, tenant_id)
-            if ok and conn:
-                try:
-                    existing_cfg = cls.get_decrypted_config(conn)
-                    merged = dict(existing_cfg)
-                    merged.update(config)
-                    config = merged
-                except Exception:
-                    pass
+            if not ok or not conn:
+                return False
+            if expected_token_version is None:
+                expected_token_version = conn.token_version
+            config = {**cls.get_decrypted_config(conn), **config}
 
         enc_config = encrypt_connector_config(config)
         where_cond = (cls.model.id == connection_id) & (cls.model.tenant_id == tenant_id)
@@ -248,28 +302,19 @@ class CRMConnectionService(CommonService):
         """Check if CRM write/management operations are enabled for this connection or connector."""
         if not conn:
             return False
-        # 1. Check direct config on connection
         try:
+            from api.crm.base import CRMProviderBase
             cfg = cls.get_decrypted_config(conn)
-            for key in ("management_enabled", "enable_management", "allow_write", "allow_crm_actions"):
-                if key in cfg:
-                    return bool(cfg[key])
+            if any(key in cfg for key in WRITE_FLAGS):
+                return CRMProviderBase.is_management_enabled(cfg)
+            # Earlier versions did not always copy the source's write flag.
+            from api.db.db_models import Connector
+            linked = Connector.get_or_none(Connector.id == conn.id, Connector.tenant_id == conn.tenant_id)
+            if linked:
+                return CRMProviderBase.is_management_enabled(cls._linked_fields(linked)["config"])
+            return True
         except Exception:
-            pass
-
-        # 2. Check if linked to a Connector in ConnectorService
-        try:
-            from api.db.services.connector_service import ConnectorService
-            ok, connector = ConnectorService.get_by_id(conn.id)
-            if ok and connector and connector.config:
-                c_cfg = connector.config if isinstance(connector.config, dict) else {}
-                for key in ("management_enabled", "enable_management", "allow_write", "allow_crm_actions"):
-                    if key in c_cfg:
-                        return bool(c_cfg[key])
-        except Exception:
-            pass
-
-        return True
+            return False
 
     @classmethod
     @DB.connection_context()
@@ -333,15 +378,24 @@ class CRMOutboxService(CommonService):
         Returns:
             (record, was_created): was_created is False if a duplicate was found within 24h.
         """
-        # Enforce CRM management permission check
-        ok, conn = CRMConnectionService.get_by_id_and_tenant(connection_id, tenant_id)
-        if ok and conn and not CRMConnectionService.is_management_enabled(conn):
-            raise PermissionError(
-                f"CRM management is disabled for connection '{connection_id}'. Write operations are blocked while data extraction remains active."
-            )
+        # Take a write lock before the read, including on SQLite. Concurrent
+        # submissions to the same connection must see the first committed task.
+        with cls.model._meta.database.atomic():
+            CRMConnection.update(token_version=CRMConnection.token_version).where(
+                CRMConnection.id == connection_id, CRMConnection.tenant_id == tenant_id).execute()
+            conn = CRMConnection.get_or_none(CRMConnection.id == connection_id,
+                                             CRMConnection.tenant_id == tenant_id)
+            if not conn or conn.status != "active":
+                raise ValueError("An active CRM connection of this tenant is required")
+            if conn.crm_type in {"1c", "1c_odata"}:
+                raise ValueError("1C supports read-only inventory queries")
+            if not CRMConnectionService.is_management_enabled(conn):
+                raise PermissionError("CRM management is disabled for this connection. Write operations are blocked while data extraction remains active.")
+            return cls._enqueue_locked(tenant_id, connection_id, lead_data, business_key, max_retries)
 
+    @classmethod
+    def _enqueue_locked(cls, tenant_id, connection_id, lead_data, business_key, max_retries):
         now = current_timestamp()
-
         # Sliding 24-hour deduplication check
         if business_key:
             window_start = now - (24 * 3600 * 1000)
@@ -349,6 +403,7 @@ class CRMOutboxService(CommonService):
                 cls.model.select()
                 .where(
                     (cls.model.tenant_id == tenant_id)
+                    & (cls.model.connection_id == connection_id)
                     & (cls.model.business_key == business_key)
                     & (cls.model.create_time >= window_start)
                 )
@@ -357,9 +412,8 @@ class CRMOutboxService(CommonService):
             )
             if existing:
                 logger.info(
-                    "Duplicate lead skipped: tenant=%s business_key=%s existing_id=%s",
+                    "Duplicate lead skipped: tenant=%s existing_id=%s",
                     tenant_id,
-                    business_key,
                     existing.id,
                 )
                 return existing, False
@@ -424,6 +478,7 @@ class CRMOutboxService(CommonService):
                         | (cls.model.status == "PROCESSING")
                     )
                     & ((cls.model.lease_expires_at.is_null()) | (cls.model.lease_expires_at < now))
+                    & (cls.model.next_retry_at.is_null() | (cls.model.next_retry_at <= now))
                 )
                 .execute()
             )
@@ -454,6 +509,16 @@ class CRMOutboxService(CommonService):
 
     @classmethod
     @DB.connection_context()
+    def renew_lease(cls, task, worker_id, seconds):
+        now = current_timestamp()
+        return bool(cls.model.update(lease_expires_at=now + seconds * 1000).where(
+            cls.model.id == task.id, cls.model.tenant_id == task.tenant_id,
+            cls.model.connection_id == task.connection_id, cls.model.status == "PROCESSING",
+            cls.model.lease_owner == worker_id, cls.model.lease_expires_at == task.lease_expires_at,
+            cls.model.lease_expires_at > now).execute())
+
+    @classmethod
+    @DB.connection_context()
     def complete_task(cls, task_id: str, worker_id: str, external_id: Optional[str] = None) -> bool:
         """Mark a claimed outbox task as successfully dispatched (SENT)."""
         task = cls.model.select().where((cls.model.id == task_id) & (cls.model.lease_owner == worker_id)).first()
@@ -471,7 +536,8 @@ class CRMOutboxService(CommonService):
                 lease_owner=None,
                 lease_expires_at=None,
             )
-            .where((cls.model.id == task_id) & (cls.model.lease_owner == worker_id))
+            .where(cls.model.id == task_id, cls.model.status == "PROCESSING",
+                   cls.model.lease_owner == worker_id, cls.model.lease_expires_at == task.lease_expires_at)
             .execute()
         )
         return rows > 0
@@ -520,7 +586,8 @@ class CRMOutboxService(CommonService):
                 lease_owner=None,
                 lease_expires_at=None,
             )
-            .where((cls.model.id == task_id) & (cls.model.lease_owner == worker_id))
+            .where(cls.model.id == task_id, cls.model.status == "PROCESSING",
+                   cls.model.lease_owner == worker_id, cls.model.lease_expires_at == task.lease_expires_at)
             .execute()
         )
         return rows > 0
@@ -533,6 +600,7 @@ class CRMOutboxService(CommonService):
         worker_id: str,
         reason: str,
         delay_seconds: int = 300,
+        manual_review: bool = False,
     ) -> bool:
         """Park an outbox task without consuming retry attempts (e.g. for reauth_required) (Point 3).
         
@@ -550,13 +618,14 @@ class CRMOutboxService(CommonService):
 
         rows = (
             cls.model.update(
-                status="PARKED",
+                status="DEAD_LETTER" if manual_review else "PARKED",
                 next_retry_at=None,
                 error_log=error_data,
                 lease_owner=None,
                 lease_expires_at=None,
             )
-            .where((cls.model.id == task_id) & (cls.model.lease_owner == worker_id))
+            .where(cls.model.id == task_id, cls.model.status == "PROCESSING",
+                   cls.model.lease_owner == worker_id, cls.model.lease_expires_at == task.lease_expires_at)
             .execute()
         )
         return rows > 0

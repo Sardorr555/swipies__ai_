@@ -455,6 +455,7 @@ class TestConnectorSecurity(unittest.TestCase):
 
         class _FakeConn:
             def __init__(self, cfg=None, name="Production Salesforce CRM"):
+                self.source = "salesforce"
                 self.config = cfg if cfg is not None else stored_enc_config
                 self.name = name
 
@@ -656,6 +657,40 @@ class TestConnectorSecurity(unittest.TestCase):
             fake_svc.list = orig_list
 
         self.assertTrue(mutation_caught, "List mutation was not caught!")
+
+    def test_crm_check_uses_connector_and_hides_provider_error(self):
+        from unittest.mock import patch
+        from common.constants import FileSource
+        from common.data_source.exceptions import ConnectorValidationError
+
+        app, mod, *_ = self._setup_real_connector_blueprint()
+        mod.FileSource = FileSource
+
+        async def run_check():
+            async with app.test_client() as client:
+                with patch("common.data_source.build_connector_for_source") as build:
+                    validate = build.return_value.validate_connector_settings
+                    validate.side_effect = ConnectorValidationError("private-provider-message")
+                    request = {"source": "hubspot", "config": {"credentials": {"access_token": "example"}}}
+                    resp = await client.post("/api/v1/connectors/hubspot/test", json=request)
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertIs((await resp.get_json())["data"], False)
+                    self.assertNotIn("private-provider-message", await resp.get_data(as_text=True))
+                    validate.assert_called_once()
+                    validate.side_effect = None
+                    resp = await client.post("/api/v1/connectors/hubspot/test", json=request)
+                    self.assertIs((await resp.get_json())["data"], True)
+
+        asyncio.run(run_check())
+
+    def test_webhook_path_is_private_in_flat_and_nested_config(self):
+        from api.utils.key_crypto import encrypt_connector_config, mask_connector_config, decrypt_connector_config
+        url = "https://sales.bitrix24.com/rest/1/demo-key/"
+        config = {"webhook_url": url, "credentials": {"access_token": url}}
+        sealed = encrypt_connector_config(config)
+        self.assertNotIn(url, str(sealed))
+        self.assertNotIn(url, str(mask_connector_config(sealed)))
+        self.assertEqual(decrypt_connector_config(sealed), config)
 
     def test_connector_blueprint_create_masking_mutation(self):
         """Python Blueprint POST create mutation test: response must mask all secrets."""

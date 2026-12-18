@@ -213,6 +213,26 @@ class TestAmoCRMV1(unittest.TestCase):
     # -------------------------------------------------------------------------
     # T3.1: Contact Search and Lead Creation
     # -------------------------------------------------------------------------
+    def test_expiring_token_is_rotated_before_contact_lookup(self):
+        transport = MagicMock()
+        client = AmoCRMClient(transport=transport)
+        stale = dict(subdomain="sales", access_token="old", refresh_token="test", access_token_expires_at="1")
+        transport.get.return_value = DummyResponse(status_code=204)
+        fresh = dict(stale, access_token="fresh", access_token_expires_at=time.time() + 3600)
+        with patch.object(client, "refresh_auth", return_value=fresh) as refresh:
+            self.assertIsNone(client.find_contact(stale, "+14155550123"))
+            refresh.assert_called_once_with(stale)
+            self.assertEqual(transport.get.call_args.kwargs["headers"]["Authorization"], "Bearer fresh")
+
+    def test_contact_error_does_not_trigger_duplicate_creation(self):
+        from api.crm.clients.amocrm import AmoCRMError
+        transport = MagicMock()
+        transport.get.return_value = DummyResponse(status_code=503)
+        client = AmoCRMClient(transport=transport)
+        with self.assertRaises(AmoCRMError):
+            client.create_lead(dict(subdomain="sales", access_token="test"), {"phone": "+14155550123"})
+        transport.post.assert_not_called()
+
     def test_find_contact_existing_and_non_existing(self):
         """Verify find_contact handles 200 with data and 204 No Content."""
         mock_transport = MagicMock()

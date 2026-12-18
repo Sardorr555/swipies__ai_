@@ -129,12 +129,16 @@ describe('CRM data sources', () => {
     DataSourceKey.ONE_C,
   ];
 
-  it('registers all 5 CRM platforms in catalog info with CRM demo label', () => {
+  it('shows the five CRM platform names without extra labels', () => {
     const info = generateDataSourceInfo(translate);
+    expect(crmKeys.map((key) => info[key].name)).toEqual([
+      'Bitrix24',
+      'amoCRM',
+      'Kommo',
+      'HubSpot',
+      '1C:Enterprise',
+    ]);
     crmKeys.forEach((key) => {
-      expect(info[key]).toBeDefined();
-      expect(info[key].name).toBeTruthy();
-      expect(info[key].name).toContain('CRM demo');
       expect(info[key].description).toBeTruthy();
     });
   });
@@ -146,7 +150,7 @@ describe('CRM data sources', () => {
       expect(defaults.source).toBe(key);
       expect(defaults.config.batch_size).toBe(50);
       expect(defaults.config.sync_frequency).toBe('1h');
-      expect(defaults.config.management_enabled).toBe(true);
+      expect(defaults.config.management_enabled).toBe(key !== DataSourceKey.ONE_C);
       expect(defaults.config.credentials).toBeDefined();
     });
   });
@@ -165,8 +169,11 @@ describe('CRM data sources', () => {
       expect(passwordFields.length).toBeGreaterThan(0);
 
       const managementField = fields.find((f) => f.name === 'config.management_enabled');
-      expect(managementField).toBeDefined();
-      expect(managementField?.type).toBe(FormFieldType.Switch);
+      if (key === DataSourceKey.ONE_C) {
+        expect(managementField).toBeUndefined();
+      } else {
+        expect(managementField?.type).toBe(FormFieldType.Switch);
+      }
 
       const batchSizeField = fields.find((f) => f.name === 'config.batch_size');
       expect(batchSizeField).toBeDefined();

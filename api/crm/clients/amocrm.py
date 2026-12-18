@@ -21,7 +21,7 @@ import uuid
 from typing import Any, Dict, Optional, Tuple, List
 from urllib.parse import urlsplit, quote
 
-from api.crm.base import CRMProviderBase
+from api.crm.base import CRMProviderBase, creation_id, post_creation
 from api.crm.transport import CRMTransport, SSRFSecurityException
 from api.db.services.crm_service import CRMConnectionService
 
@@ -291,10 +291,9 @@ class AmoCRMClient(CRMProviderBase):
             }
 
         err_body = resp.text
-        masked_err = mask_sensitive_payload({"error": err_body, "status_code": resp.status_code})
-        logger.warning("amoCRM OAuth token refresh failed: status=%s, detail=%s", resp.status_code, masked_err)
+        logger.warning("amoCRM OAuth token refresh failed (HTTP %s)", resp.status_code)
         raise AmoCRMAuthError(
-            f"amoCRM OAuth refresh failed with HTTP {resp.status_code}: {err_body}",
+            f"amoCRM OAuth refresh failed with HTTP {resp.status_code}",
             status_code=resp.status_code,
             response_body=err_body,
         )
@@ -314,32 +313,33 @@ class AmoCRMClient(CRMProviderBase):
         with AmoCRMRefreshLock(connection_id):
             # T3.4: Double-checked database read inside lock
             ok, current_record = CRMConnectionService.get_by_id_and_tenant(connection_id, tenant_id)
-            if ok and current_record:
-                current_config = CRMConnectionService.get_decrypted_config(current_record)
-                current_expires = current_config.get("access_token_expires_at", 0)
-                now = time.time()
-                if current_record.token_version > read_version or current_expires > (now + 60):
-                    logger.info(
-                        "Token for amoCRM connection '%s' already refreshed by concurrent worker (v%s > v%s). Reusing fresh token.",
-                        connection_id, current_record.token_version, read_version
-                    )
-                    current_config["token_version"] = current_record.token_version
-                    current_config["connection_id"] = connection_id
-                    current_config["tenant_id"] = tenant_id
-                    return current_config
+            if not ok or not current_record or current_record.status != "active":
+                raise AmoCRMAuthError("CRM connection unavailable")
+            current_config = CRMConnectionService.get_decrypted_config(current_record)
+            current_expires = float(current_config.get("access_token_expires_at") or 0)
+            now = time.time()
+            if current_record.token_version > read_version or (current_config.get("access_token") and current_expires > (now + 60)):
+                logger.info(
+                    "Token for amoCRM connection '%s' already refreshed by concurrent worker (v%s > v%s). Reusing fresh token.",
+                    connection_id, current_record.token_version, read_version
+                )
+                current_config["token_version"] = current_record.token_version
+                current_config["connection_id"] = connection_id
+                current_config["tenant_id"] = tenant_id
+                return current_config
 
-                read_version = current_record.token_version
-                connection_config = current_config
+            read_version = current_record.token_version
+            connection_config = current_config
 
             # Execute token refresh with amoCRM
             try:
                 new_tokens = self._do_oauth_refresh(connection_config)
             except AmoCRMAuthError as e:
                 # T3.6: Recovery read on invalid_grant / HTTP 400
-                is_invalid_grant = "invalid_grant" in str(e).lower() or e.status_code == 400
+                is_invalid_grant = "invalid_grant" in str(e.response_body or e).lower() or e.status_code == 400
                 if is_invalid_grant:
                     ok, check_record = CRMConnectionService.get_by_id_and_tenant(connection_id, tenant_id)
-                    if ok and check_record and check_record.token_version > read_version:
+                    if ok and check_record and check_record.status == "active" and check_record.token_version > read_version:
                         logger.info(
                             "amoCRM refresh got %s, but token_version increased to %s. Concurrent worker succeeded.",
                             e.status_code, check_record.token_version
@@ -373,27 +373,34 @@ class AmoCRMClient(CRMProviderBase):
                     connection_id, read_version
                 )
                 ok, fresh_record = CRMConnectionService.get_by_id_and_tenant(connection_id, tenant_id)
-                if ok and fresh_record:
+                if ok and fresh_record and fresh_record.status == "active":
                     fresh_config = CRMConnectionService.get_decrypted_config(fresh_record)
                     fresh_config["token_version"] = fresh_record.token_version
                     fresh_config["connection_id"] = connection_id
                     fresh_config["tenant_id"] = tenant_id
                     return fresh_config
 
+                raise AmoCRMAuthError("CRM connection unavailable after token rotation")
+
             updated_config["token_version"] = read_version + 1
             updated_config["connection_id"] = connection_id
             updated_config["tenant_id"] = tenant_id
             return updated_config
 
+    def ready_config(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        expires_at = config.get("access_token_expires_at")
+        if config.get("refresh_token") and (not config.get("access_token") or
+                                            (expires_at is not None and float(expires_at) <= time.time() + 60)):
+            return self.refresh_auth(config)
+        return config
+
     def find_contact(self, connection_config: Dict[str, Any], phone: str) -> Optional[Dict[str, Any]]:
         """Look up existing amoCRM contact by phone."""
+        connection_config = self.ready_config(connection_config)
         base_url = self._get_base_url(connection_config)
         token = connection_config.get("access_token")
         if not token:
             raise AmoCRMAuthError("Missing 'access_token' in amoCRM connection configuration")
-
-        masked_phone = mask_phone_dynamic(phone)
-        logger.info("Searching amoCRM contact by phone: %s", masked_phone)
 
         query_val = re.sub(r"[^\d+]", "", phone.strip())
         search_url = f"{base_url}/api/v4/contacts?query={quote(query_val)}"
@@ -417,13 +424,13 @@ class AmoCRMClient(CRMProviderBase):
                 return contacts[0]
             return None
         if resp.status_code == 401:
-            raise AmoCRMAuthError(f"amoCRM unauthorized (HTTP 401): {resp.text}", status_code=401)
+            raise AmoCRMAuthError("amoCRM unauthorized (HTTP 401)", status_code=401)
 
-        logger.warning("amoCRM find_contact returned HTTP %s: %s", resp.status_code, resp.text)
-        return None
+        raise AmoCRMError(f"Contact lookup failed (HTTP {resp.status_code})")
 
     def create_lead(self, connection_config: Dict[str, Any], lead_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create contact and lead in amoCRM, linking notes."""
+        connection_config = self.ready_config(connection_config)
         CRMProviderBase.check_management_allowed(connection_config, action_name="create_lead")
         base_url = self._get_base_url(connection_config)
         token = connection_config.get("access_token")
@@ -432,9 +439,6 @@ class AmoCRMClient(CRMProviderBase):
 
         phone = lead_data.get("phone", "")
         name = lead_data.get("name", "Incoming Lead")
-        masked_phone = mask_phone_dynamic(phone)
-        logger.info("Creating amoCRM lead for name='%s', phone=%s", name, masked_phone)
-
         # 1. Contact lookup / creation
         contact_id = None
         if phone:
@@ -453,7 +457,8 @@ class AmoCRMClient(CRMProviderBase):
                     ),
                 }
             ]
-            resp_contact = self.transport.post(
+            resp_contact = post_creation(
+                self.transport,
                 create_contact_url,
                 json=contact_payload,
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
@@ -462,11 +467,9 @@ class AmoCRMClient(CRMProviderBase):
             )
             if resp_contact.status_code not in (200, 201):
                 raise AmoCRMError(
-                    f"Failed to create amoCRM contact (HTTP {resp_contact.status_code}): {resp_contact.text}"
+                    f"Failed to create amoCRM contact (HTTP {resp_contact.status_code})"
                 )
-            contacts_created = resp_contact.json().get("_embedded", {}).get("contacts", [])
-            if contacts_created:
-                contact_id = contacts_created[0].get("id")
+            contact_id = creation_id(resp_contact, "contacts")
 
         # 2. Lead creation
         create_lead_url = f"{base_url}/api/v4/leads"
@@ -508,7 +511,8 @@ class AmoCRMClient(CRMProviderBase):
                 "contacts": [{"id": contact_id}]
             }
 
-        resp_lead = self.transport.post(
+        resp_lead = post_creation(
+            self.transport,
             create_lead_url,
             json=[lead_payload_item],
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
@@ -517,12 +521,9 @@ class AmoCRMClient(CRMProviderBase):
         )
         if resp_lead.status_code not in (200, 201):
             raise AmoCRMError(
-                f"Failed to create amoCRM lead (HTTP {resp_lead.status_code}): {resp_lead.text}"
+                f"Failed to create amoCRM lead (HTTP {resp_lead.status_code})"
             )
-        leads_created = resp_lead.json().get("_embedded", {}).get("leads", [])
-        if not leads_created:
-            raise AmoCRMError("amoCRM returned 200/201 but no leads in response payload")
-        lead_id = leads_created[0].get("id")
+        lead_id = creation_id(resp_lead, "leads")
 
         # 3. Attach note if present
         note_text = lead_data.get("note") or lead_data.get("text")
@@ -568,6 +569,7 @@ class AmoCRMClient(CRMProviderBase):
         limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """Query live amoCRM / Kommo entities (leads/deals, contacts, companies)."""
+        connection_config = self.ready_config(connection_config)
         base_url = self._get_base_url(connection_config)
         token = connection_config.get("access_token")
         if not token:
@@ -596,7 +598,6 @@ class AmoCRMClient(CRMProviderBase):
                 params.append(f"filter[statuses][0][pipeline_id]={quote(str(filters['pipeline_id']))}")
 
         url = f"{base_url}/api/v4/{endpoint}?" + "&".join(params)
-        logger.info("Executing amoCRM query_records url=%s", url)
 
         resp = self.transport.get(
             url,
@@ -611,9 +612,9 @@ class AmoCRMClient(CRMProviderBase):
         if resp.status_code == 204:
             return []
         if resp.status_code == 401:
-            raise AmoCRMAuthError(f"amoCRM unauthorized (HTTP 401): {resp.text}", status_code=401)
+            raise AmoCRMAuthError("amoCRM unauthorized (HTTP 401)", status_code=401)
         if resp.status_code >= 400:
-            raise AmoCRMError(f"amoCRM query failed with HTTP {resp.status_code}: {resp.text}")
+            raise AmoCRMError(f"amoCRM query failed with HTTP {resp.status_code}")
 
         data = resp.json()
         raw_items = data.get("_embedded", {}).get(endpoint, [])
@@ -651,7 +652,7 @@ class AmoCRMClient(CRMProviderBase):
                 "title": item.get("name", f"{entity_clean} #{item.get('id')}"),
                 "status": str(item.get("status_id") or ""),
                 "price": item.get("price", 0),
-                "currency": "RUB",
+                "currency": item.get("currency") or connection_config.get("currency", ""),
                 "phone": phone_val,
                 "email": email_val,
                 "updated_at": updated_iso,

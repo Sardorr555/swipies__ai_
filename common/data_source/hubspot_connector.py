@@ -172,7 +172,7 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             start_ms = int(start_ts * 1000)
             filters = [
                 {
-                    "propertyName": "hs_lastmodifieddate",
+                    "propertyName": "lastmodifieddate" if entity == "contacts" else "hs_lastmodifieddate",
                     "operator": "GTE",
                     "value": str(start_ms),
                 }
@@ -181,13 +181,14 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                 end_ms = int(end_ts * 1000)
                 filters.append(
                     {
-                        "propertyName": "hs_lastmodifieddate",
+                        "propertyName": "lastmodifieddate" if entity == "contacts" else "hs_lastmodifieddate",
                         "operator": "LTE",
                         "value": str(end_ms),
                     }
                 )
 
             after = "0"
+            seen = set()
             while True:
                 payload = {
                     "filterGroups": [{"filters": filters}],
@@ -195,8 +196,10 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                     "after": after,
                 }
                 res = self._call_api("POST", search_endpoint, json_body=payload)
-                records = res.get("results", [])
-                if not isinstance(records, list) or not records:
+                records = res.get("results")
+                if not isinstance(records, list):
+                    raise ConnectorValidationError("Invalid HubSpot page")
+                if not records:
                     break
 
                 for rec in records:
@@ -204,19 +207,25 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
 
                 paging = res.get("paging", {}).get("next", {})
                 after = paging.get("after")
-                if not after:
+                if after is None or after == "":
                     break
+                if str(after) in seen:
+                    raise ConnectorValidationError("HubSpot cursor did not advance")
+                seen.add(str(after))
         else:
             # Full sync using standard GET with pagination
             endpoint = f"/crm/v3/objects/{entity}"
             after = None
+            seen = set()
             while True:
                 params: Dict[str, Any] = {"limit": self.batch_size}
                 if after:
                     params["after"] = after
                 res = self._call_api("GET", endpoint, params=params)
-                records = res.get("results", [])
-                if not isinstance(records, list) or not records:
+                records = res.get("results")
+                if not isinstance(records, list):
+                    raise ConnectorValidationError("Invalid HubSpot page")
+                if not records:
                     break
 
                 for rec in records:
@@ -224,8 +233,11 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
 
                 paging = res.get("paging", {}).get("next", {})
                 after = paging.get("after")
-                if not after:
+                if after is None or after == "":
                     break
+                if str(after) in seen:
+                    raise ConnectorValidationError("HubSpot cursor did not advance")
+                seen.add(str(after))
 
     def _iter_documents(
         self,
@@ -238,8 +250,8 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             try:
                 for item in self._fetch_entity_records(entity, start_ts, end_ts):
                     item_id = str(item.get("id") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     props = item.get("properties") or {}
                     name = (
                         props.get("dealname")
@@ -272,8 +284,11 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.error("Error fetching HubSpot entity %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch
@@ -302,14 +317,17 @@ class HubSpotConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             try:
                 for item in self._fetch_entity_records(entity):
                     item_id = str(item.get("id") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     batch.append(SlimDocument(id=f"hubspot:{entity}:{item_id}"))
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.warning("Error fetching HubSpot slim IDs for %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch

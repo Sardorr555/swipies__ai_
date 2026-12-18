@@ -355,7 +355,8 @@ class SyncLogsService(CommonService):
         query = (
             cls.model.select(*fields)
             .join(Connector, on=(cls.model.connector_id == Connector.id))
-            .join(Connector2Kb, on=(cls.model.kb_id == Connector2Kb.kb_id))
+            .join(Connector2Kb, on=((cls.model.kb_id == Connector2Kb.kb_id)
+                                    & (cls.model.connector_id == Connector2Kb.connector_id)))
             .join(Knowledgebase, on=(cls.model.kb_id == Knowledgebase.id))
         )
 
@@ -433,7 +434,8 @@ class SyncLogsService(CommonService):
         query = (
             cls.model.select(*fields)
             .join(Connector, on=(cls.model.connector_id == Connector.id))
-            .join(Connector2Kb, on=(cls.model.kb_id == Connector2Kb.kb_id))
+            .join(Connector2Kb, on=((cls.model.kb_id == Connector2Kb.kb_id)
+                                    & (cls.model.connector_id == Connector2Kb.connector_id)))
             .join(Knowledgebase, on=(cls.model.kb_id == Knowledgebase.id))
         )
 
@@ -454,7 +456,15 @@ class SyncLogsService(CommonService):
                 expr = SQL(f"NOW() - INTERVAL `t2`.`{freq_field}` MINUTE")
         query = query.where(cls.model.update_date < expr)
 
-        return list(query.distinct().order_by(cls.model.update_time.desc()).dicts())
+        tasks = list(query.distinct().order_by(cls.model.update_time.desc()).dicts())
+        # An explicit run (link, rebuild, manual refresh) has a zero timestamp.
+        return [task for task in tasks if not cls._manual_crm_waiting(task)]
+
+    @staticmethod
+    def _manual_crm_waiting(task):
+        return (is_crm_source(task.get("source"))
+                and (task.get("config") or {}).get("sync_frequency") == "manual"
+                and task.get("update_time") != 0)
 
     @classmethod
     def start(cls, id, connector_id):
@@ -493,6 +503,14 @@ class SyncLogsService(CommonService):
                 task_type=task_type,
             )
             if e:
+                if run_immediately:
+                    # Bring a queued manual job forward without adding a second task.
+                    DB.execute_sql(
+                        f"UPDATE {cls.model._meta.table_name} SET update_time = %s, update_date = %s "
+                        "WHERE id = %s AND status = %s",
+                        (0, datetime(1970, 1, 1), e[0].id, TaskStatus.SCHEDULE),
+                    )
+                    ConnectorService.update_by_id(connector_id, {"status": TaskStatus.SCHEDULE})
                 logging.warning(
                     "%s--%s already has a scheduled %s task.",
                     kb_id,

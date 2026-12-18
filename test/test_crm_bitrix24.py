@@ -264,6 +264,16 @@ class TestBitrix24V1(unittest.TestCase):
     # -------------------------------------------------------------------------
     # T4.5: Rate Limiting & Transient Backoff
     # -------------------------------------------------------------------------
+    def test_ambiguous_lead_post_never_retries_automatically(self):
+        from api.crm.base import CRMWriteUnconfirmed
+        config = {"webhook_url": "https://sales.bitrix24.com/rest/1/testkey/"}
+        for result in [TimeoutError(), DummyResponse(status_code=503), DummyResponse(status_code=200, json_data={})]:
+            transport = MagicMock()
+            transport.post.side_effect = [result]
+            with patch("api.crm.clients.bitrix24.acquire_b24_rate_limit"), self.assertRaises(CRMWriteUnconfirmed):
+                Bitrix24Client(transport=transport).create_lead(config, {"name": "test", "phone": "+14155550123"})
+            transport.post.assert_called_once()
+
     def test_rate_limiting_transient_error_backoff_and_retry(self):
         """Verify client retries with backoff on QUERY_LIMIT_EXCEEDED or HTTP 503."""
         mock_transport = MagicMock()

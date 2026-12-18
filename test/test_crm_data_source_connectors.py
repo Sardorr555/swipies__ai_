@@ -321,8 +321,9 @@ class TestOneCConnector(unittest.TestCase):
         connector.validate_connector_settings()
         mock_get.assert_called_once()
 
+    @patch("common.data_source.onec_connector.validate_crm_url_and_resolve", return_value=None)
     @patch("common.data_source.onec_connector.CRMTransport.get")
-    def test_load_from_state(self, mock_get):
+    def test_load_from_state(self, mock_get, mock_dns):
         mock_resp = MagicMock()
         mock_resp.ok = True
         mock_resp.status_code = 200

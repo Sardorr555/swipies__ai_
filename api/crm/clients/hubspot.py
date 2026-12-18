@@ -17,7 +17,7 @@ import logging
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
-from api.crm.base import CRMProviderBase
+from api.crm.base import CRMProviderBase, creation_id, post_creation
 from api.crm.transport import CRMTransport, SSRFSecurityException
 from api.crm.clients.amocrm import mask_phone_dynamic
 from api.crm.clients.bitrix24 import normalize_phone_to_e164
@@ -120,22 +120,21 @@ class HubSpotClient(CRMProviderBase):
             "dealname": title,
             "pipeline": connection_config.get("pipeline_id", "default"),
             "dealstage": connection_config.get("dealstage", "appointmentscheduled"),
-            "description": lead_data.get("note", ""),
+            "description": "\n".join(str(v) for v in (name, lead_data.get("phone"), lead_data.get("note")) if v),
         }
         if price:
             properties["amount"] = str(price)
 
-        resp = self.transport.post(url, json={"properties": properties}, headers=headers, allow_redirects=False, timeout=10.0)
+        resp = post_creation(self.transport, url, json={"properties": properties}, headers=headers, allow_redirects=False, timeout=10.0)
         if resp.status_code in (200, 201):
-            data = resp.json()
             return {
                 "crm_type": "hubspot",
-                "lead_id": str(data.get("id", "")),
+                "lead_id": str(creation_id(resp)),
                 "status": "success",
             }
         elif resp.status_code == 401:
             raise HubSpotAuthError("HubSpot authentication failed")
-        raise HubSpotError(f"Failed to create HubSpot deal: {resp.text}")
+        raise HubSpotError(f"Failed to create HubSpot deal (HTTP {resp.status_code})")
 
     def check_stock(self, connection_config: Dict[str, Any], item_query: str) -> Dict[str, Any]:
         return {
@@ -155,7 +154,7 @@ class HubSpotClient(CRMProviderBase):
         headers = self._get_headers(connection_config)
         limit = max(1, min(limit, 50))
 
-        entity_clean = entity.lower().strip().rstrip("s")
+        entity_clean = "company" if entity.lower().strip() == "companies" else entity.lower().strip().rstrip("s")
         entity_map = {
             "deal": "deals",
             "lead": "deals",
@@ -166,7 +165,13 @@ class HubSpotClient(CRMProviderBase):
         obj_type = entity_map.get(entity_clean, "deals")
 
         url = f"{self.base_url}/crm/v3/objects/{obj_type}/search"
-        payload: Dict[str, Any] = {"limit": limit}
+        properties = {
+            "deals": ["dealname", "dealstage", "amount", "deal_currency_code"],
+            "contacts": ["firstname", "lastname", "phone", "mobilephone", "email", "lifecyclestage"],
+            "companies": ["name", "phone", "lifecyclestage"],
+            "products": ["name", "price"],
+        }
+        payload: Dict[str, Any] = {"limit": limit, "properties": properties[obj_type]}
 
         if query:
             payload["query"] = query.strip()
@@ -176,8 +181,11 @@ class HubSpotClient(CRMProviderBase):
             sub_filters = []
             for k, v in filters.items():
                 if k in ("stage", "status"):
-                    prop = "dealstage" if obj_type == "deals" else "status"
+                    prop = "dealstage" if obj_type == "deals" else "lifecyclestage"
                     sub_filters.append({"propertyName": prop, "operator": "EQ", "value": str(v)})
+                elif k in {"min_price", "max_price"} and obj_type in {"deals", "products"}:
+                    sub_filters.append({"propertyName": "amount" if obj_type == "deals" else "price",
+                                        "operator": "GTE" if k == "min_price" else "LTE", "value": str(v)})
                 elif k in ("pipeline", "pipeline_id"):
                     sub_filters.append({"propertyName": "pipeline", "operator": "EQ", "value": str(v)})
             if sub_filters:
@@ -195,9 +203,11 @@ class HubSpotClient(CRMProviderBase):
                 rec = {
                     "id": str(item.get("id", "")),
                     "entity": entity_clean,
-                    "title": props.get("dealname") or props.get("name") or props.get("firstname", "") + " " + props.get("lastname", ""),
+                    "title": props.get("dealname") or props.get("name") or
+                             " ".join(str(x) for x in (props.get("firstname"), props.get("lastname")) if x),
+                    "currency": props.get("deal_currency_code") or connection_config.get("currency", ""),
                     "status": props.get("dealstage") or props.get("lifecyclestage", ""),
-                    "price": props.get("amount") or props.get("price", ""),
+                    "price": props.get("amount") if props.get("amount") is not None else props.get("price", ""),
                     "phone": props.get("phone") or props.get("mobilephone", ""),
                     "email": props.get("email", ""),
                     "created_at": item.get("createdAt", ""),

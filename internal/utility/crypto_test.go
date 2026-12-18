@@ -362,3 +362,17 @@ func TestCrypto_KeyRotation_InsecureDefaultKeyringDecryptOnly(t *testing.T) {
 	}
 }
 
+func TestCrypto_CRMWebhookPathMasking(t *testing.T) {
+	t.Setenv("RAGFLOW_SECRET_KEY", "test-master-secret-key-32bytes-ok!")
+	for _, field := range []string{"webhook_url", "access_token"} {
+		url := "https://portal.example.com/rest/42/example-key/?token=test"
+		cfg := map[string]any{field: url}
+		sealed := EncryptConnectorConfig(cfg)
+		if sealed[field] == url || DecryptConnectorConfig(sealed)[field] != url {
+			t.Fatalf("unexpected webhook round trip for %s", field)
+		}
+		if MaskConnectorConfig(sealed)[field] != "********" {
+			t.Fatalf("webhook path must be fully masked for %s", field)
+		}
+	}
+}

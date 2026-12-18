@@ -21,6 +21,7 @@
 | [ADR-002](ADR-002-crm-subsystem-isolation.md) | **Изоляция подсистемы CRM и двухстадийная доставка через Outbox** | Принято | 2026-10-15 | Swipies Architecture / Sardor | `api/db/db_models.py`, `agent/tools/crm_*`, `api/crm/` |
 | [ADR-003](ADR-003-ads-subsystem-decoupling.md) | **Архитектурное отделение рекламной подсистемы Swipies Ads от ядра B2B** | Принято | 2026-10-15 | Swipies Architecture / Sardor | `api/db/db_models.py`, `api/plugins/swipies_ads/` |
 | [ADR-004](ADR-004-python-over-go-for-business-modules.md) | **Выбор Python вместо Go для реализации бизнес-модулей CRM и агентов** | Принято | 2026-10-15 | Swipies Tech Lead / Sardor | `agent/`, `api/crm/`, `internal/` |
+| [ADR-013](ADR-013-crm-sync-and-delivery.md) | Настройки CRM, синхронизация и подтверждение лидов | Реализовано локально | 2026-12-15 | Codex | CRM API, коннекторы, агент, очередь |
 
 ---
 

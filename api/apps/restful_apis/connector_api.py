@@ -51,7 +51,7 @@ def _format_connector_response(conn) -> dict:
     """Format connector model dictionary with sensitive configuration masked."""
     if not conn:
         return {}
-    res = conn.to_dict()
+    res = dict(conn.to_dict())
     if isinstance(res.get("config"), dict):
         res["config"] = mask_connector_config(res["config"])
     return res
@@ -77,7 +77,15 @@ async def update_connector(connector_id):
         update_fields = {fld: req[fld] for fld in ["prune_freq", "refresh_freq", "config", "timeout_secs"] if fld in req}
         if update_fields:
             update_fields["id"] = connector_id
-            ConnectorService.update_by_id(connector_id, update_fields)
+            from api.db.services.crm_service import CRM_SOURCES, CRMConnectionService
+            if conn.source in CRM_SOURCES and "config" in update_fields:
+                try:
+                    CRMConnectionService.save_linked_connector(update_fields)
+                except Exception as exc:
+                    LOGGER.warning("CRM settings update failed (%s)", type(exc).__name__)
+                    return get_data_error_result(message="Could not update CRM settings. Reload and try again.")
+            else:
+                ConnectorService.update_by_id(connector_id, update_fields)
             should_sleep = True
 
         if req.get("reschedule"):
@@ -87,20 +95,6 @@ async def update_connector(connector_id):
             ConnectorService.cancel_tasks(connector_id)
         elif req.get("status") in [TaskStatus.SCHEDULE, "SCHEDULE"]:
             ConnectorService.schedule_tasks(connector_id)
-
-        if req.get("config"):
-            try:
-                from api.db.services.crm_service import CRMConnectionService
-                raw_cfg = req["config"]
-                creds = raw_cfg.get("credentials") or raw_cfg
-                if creds:
-                    update_payload = dict(creds)
-                    for k in ("management_enabled", "enable_management", "allow_write", "allow_crm_actions"):
-                        if k in raw_cfg:
-                            update_payload[k] = raw_cfg[k]
-                    CRMConnectionService.update_config(connector_id, current_user.id, update_payload, merge=True)
-            except Exception:
-                pass
 
     if should_sleep:
         await asyncio.sleep(1)
@@ -117,6 +111,15 @@ async def create_connector():
     """Create a connector owned by the current tenant."""
     req = await get_request_json()
     if req:
+        if (not isinstance(req, dict) or not isinstance(req.get("config"), dict)
+                or any(not isinstance(req.get(key), str) or not req[key].strip() for key in ("name", "source"))):
+            return get_data_error_result(message="Provide connector name, source and configuration.")
+        try:
+            for key in ("refresh_freq", "prune_freq", "timeout_secs"):
+                if key in req:
+                    req[key] = int(req[key])
+        except (ValueError, TypeError, OverflowError):
+            return get_data_error_result(message="Invalid connector interval.")
         req["id"] = get_uuid()
         conn = {
             "id": req["id"],
@@ -130,50 +133,17 @@ async def create_connector():
             "timeout_secs": int(req.get("timeout_secs", 60 * 29)),
             "status": TaskStatus.UNSTART,
         }
-        ConnectorService.save(**conn)
-
-        crm_sources = {"amocrm", "kommo", "bitrix24", "bitrix24_onprem", "hubspot", "1c_odata"}
-        if req["source"] in crm_sources:
+        from api.db.services.crm_service import CRM_SOURCES, CRMConnectionService
+        if req["source"] in CRM_SOURCES:
             try:
-                from api.db.services.crm_service import CRMConnectionService
-                raw_cfg = req.get("config") or {}
-                creds = raw_cfg.get("credentials") or raw_cfg
-                crm_source = req["source"]
-                if crm_source in {"amocrm", "kommo"}:
-                    crm_type = "amocrm"
-                    auth_type = "oauth2"
-                    crm_cfg = dict(creds)
-                    crm_cfg.setdefault("base_domain", creds.get("subdomain", ""))
-                elif crm_source == "1c_odata":
-                    crm_type = "1c_odata"
-                    auth_type = "basic"
-                    crm_cfg = dict(creds)
-                elif crm_source == "hubspot":
-                    crm_type = "hubspot"
-                    auth_type = "oauth2"
-                    crm_cfg = dict(creds)
-                else:
-                    crm_type = "bitrix24"
-                    auth_type = "webhook"
-                    crm_cfg = dict(creds)
-                    webhook_url = creds.get("webhook_url") or creds.get("access_token", "")
-                    crm_cfg["webhook_url"] = webhook_url
-                    crm_cfg.setdefault("default_phone_region", creds.get("phone_region", "RU"))
-
-                for k in ("management_enabled", "enable_management", "allow_write", "allow_crm_actions"):
-                    if k in raw_cfg:
-                        crm_cfg[k] = raw_cfg[k]
-
-                CRMConnectionService.save_connection(
-                    tenant_id=current_user.id,
-                    name=req["name"],
-                    crm_type=crm_type,
-                    auth_type=auth_type,
-                    config=crm_cfg,
-                    connection_id=req["id"],
-                )
-            except Exception as ex:
-                LOGGER.warning("Could not mirror connector to CRMConnection: %s", ex)
+                CRMConnectionService.save_linked_connector(conn, create=True)
+            except Exception as exc:
+                LOGGER.warning("CRM registration failed (%s)", type(exc).__name__)
+                return get_data_error_result(message="Could not register CRM connection.")
+        else:
+            ConnectorService.save(**conn)
+    else:
+        return get_data_error_result(message="Connector settings are required.")
 
     await asyncio.sleep(1)
     e, conn = ConnectorService.get_by_id(req["id"])
@@ -245,13 +215,15 @@ def rm_connector(connector_id):
     if not ConnectorService.accessible(connector_id, current_user.id):
         return _connector_auth_error(connector_id, current_user.id)
 
+    ok, connector = ConnectorService.get_by_id(connector_id)
+    if not ok:
+        return get_data_error_result(message="Connector not found.")
     ConnectorService.cancel_tasks(connector_id)
-    ConnectorService.delete_by_id(connector_id)
-    try:
-        from api.db.services.crm_service import CRMConnectionService
-        CRMConnectionService.delete_by_id_and_tenant(connector_id, current_user.id)
-    except Exception:
-        pass
+    from api.db.services.crm_service import CRM_SOURCES, CRMConnectionService
+    if connector.source in CRM_SOURCES:
+        CRMConnectionService.delete_linked_connector(connector)
+    else:
+        ConnectorService.delete_by_id(connector_id)
     return get_json_result(data=True)
 
 
@@ -265,11 +237,17 @@ async def test_connector(connector_id):
         return _connector_auth_error(connector_id, current_user.id)
 
     from common.data_source import build_connector_for_source
-    from common.data_source.exceptions import ConnectorMissingCredentialError, ConnectorValidationError
+    from common.data_source.exceptions import (
+        ConnectorMissingCredentialError, ConnectorValidationError,
+        InsufficientPermissionsError, UnexpectedValidationError,
+    )
+    from api.db.services.crm_service import CRM_SOURCES
 
     req = await get_request_json()
     source = req["source"]
-    config = req.get("config") or {}
+    if not isinstance(source, str) or (unsaved and connector_id != source):
+        return get_data_error_result(message="Connector source mismatch.")
+    config = req.get("config", {})
     if not isinstance(config, dict):
         return get_json_result(code=RetCode.ARGUMENT_ERROR, message="config must be an object.")
 
@@ -277,29 +255,14 @@ async def test_connector(connector_id):
         if not ConnectorService.accessible(connector_id, current_user.id):
             return get_json_result(code=RetCode.PERMISSION_ERROR, message="You don't own this connector.")
         ok, conn = ConnectorService.get_by_id(connector_id)
-        if ok and conn.config:
+        if not ok or conn.source != source:
+            return get_data_error_result(message="Connector source mismatch.")
+        if conn.config:
             stored_dec = decrypt_connector_config(conn.config)
             merged_cfg = merge_updated_connector_config(stored_dec, config)
             config = decrypt_connector_config(merged_cfg)
     else:
         config = decrypt_connector_config(config)
-
-    crm_sources = {"amocrm", "kommo", "bitrix24", "bitrix24_onprem", "hubspot", "1c_odata"}
-    if source in crm_sources:
-        decrypted_cfg = decrypt_connector_config(config)
-        creds = decrypted_cfg.get("credentials") or decrypted_cfg
-        if source in {"amocrm", "kommo"}:
-            subdomain = creds.get("subdomain") or creds.get("base_domain")
-            if not subdomain:
-                return get_json_result(code=RetCode.DATA_ERROR, message="Subdomain / domain is required.", data=False)
-        elif source in {"bitrix24", "bitrix24_onprem"}:
-            webhook = creds.get("webhook_url") or creds.get("access_token")
-            if not webhook:
-                return get_json_result(code=RetCode.DATA_ERROR, message="Webhook URL is required.", data=False)
-        elif source == "1c_odata":
-            if not creds.get("base_url"):
-                return get_json_result(code=RetCode.DATA_ERROR, message="Base OData URL is required.", data=False)
-        return get_json_result(data=True)
 
     def _validate() -> None:
         decrypted_cfg = decrypt_connector_config(config)
@@ -308,14 +271,18 @@ async def test_connector(connector_id):
 
     try:
         await asyncio.to_thread(_validate)
-    except (ConnectorValidationError, ConnectorMissingCredentialError) as exc:
+    except (ConnectorValidationError, ConnectorMissingCredentialError, InsufficientPermissionsError,
+            UnexpectedValidationError) as exc:
+        if source in CRM_SOURCES:
+            return get_json_result(code=RetCode.DATA_ERROR, data=False,
+                                   message="CRM validation failed. Check address, credentials and permissions.")
         return get_json_result(
             code=RetCode.DATA_ERROR,
             message=str(exc),
             data=False,
         )
     except Exception as exc:
-        logging.exception("Connector validation failed for %s: %s", connector_id, exc)
+        LOGGER.warning("Connector validation failed for %s (%s)", connector_id, type(exc).__name__)
         return get_json_result(
             code=RetCode.SERVER_ERROR,
             message="Connector validation failed, please check logs.",

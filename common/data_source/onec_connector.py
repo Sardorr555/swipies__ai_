@@ -44,6 +44,10 @@ logger = logging.getLogger("OneCConnector")
 DEFAULT_ENTITY = "Catalog_Номенклатура"
 
 
+class _UnsupportedFilter(ConnectorValidationError):
+    pass
+
+
 class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
     """1C:Enterprise OData data source connector for indexing ERP catalogs and documents into Knowledge Bases."""
 
@@ -149,8 +153,12 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
         except Exception as e:
             raise ConnectorValidationError(f"Failed to connect to 1C OData service: {e}") from e
 
-        if resp.status_code in (401, 403):
+        if resp.status_code == 401:
+            raise ConnectorMissingCredentialError("1C OData credentials were rejected (HTTP 401)")
+        if resp.status_code == 403:
             raise InsufficientPermissionsError("1C OData authorization failed: invalid credentials or insufficient rights")
+        if resp.status_code == 400 and params and "$filter" in params:
+            raise _UnsupportedFilter("OData rejected filter")
         if resp.status_code >= 400:
             raise ConnectorValidationError(f"1C OData returned error {resp.status_code}: {resp.text[:200]}")
 
@@ -244,7 +252,7 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
 
             try:
                 res = self._call_odata(url, params=params)
-            except Exception as e:
+            except _UnsupportedFilter as e:
                 # If $filter fails (e.g. entity lacks Period or IsFolder field), retry without filter
                 if filters and "$filter" in params:
                     params.pop("$filter", None)
@@ -252,14 +260,16 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                 else:
                     raise e
 
-            records = res.get("value", [])
-            if not isinstance(records, list) or not records:
+            records = res.get("value")
+            if not isinstance(records, list):
+                raise ConnectorValidationError("Invalid CRM page")
+            if not records:
                 break
 
             for rec in records:
                 yield rec
 
-            if len(records) < self.batch_size:
+            if len(records) < self.batch_size and not (res.get("odata.nextLink") or res.get("@odata.nextLink")):
                 break
             skip += len(records)
 
@@ -286,12 +296,12 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             try:
                 for item in self._fetch_entity_records(entity, start_ts, end_ts):
                     # Skip folders or deleted items if returned by OData
-                    if item.get("IsFolder") is True or item.get("ПометкаУдаления") is True:
+                    if item.get("IsFolder") is True or item.get("ПометкаУдаления") is True or item.get("DeletionMark") is True:
                         continue
 
                     item_id = str(item.get("Ref_Key") or item.get("Code") or item.get("ID") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     name = item.get("Description") or item.get("Наименование") or f"{entity} #{item_id}"
                     updated_at = datetime.now(timezone.utc)
                     for date_key in ("Period", "Date", "Дата", "ДатаИзменения"):
@@ -330,8 +340,11 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.error("Error fetching 1C entity %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch
@@ -360,18 +373,21 @@ class OneCConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
 
         for entity in self.entity_paths:
             try:
-                for item in self._fetch_entity_records(entity, select_fields="Ref_Key,Code,IsFolder,ПометкаУдаления"):
-                    if item.get("IsFolder") is True or item.get("ПометкаУдаления") is True:
+                for item in self._fetch_entity_records(entity):
+                    if item.get("IsFolder") is True or item.get("ПометкаУдаления") is True or item.get("DeletionMark") is True:
                         continue
-                    item_id = str(item.get("Ref_Key") or item.get("Code") or "")
-                    if not item_id:
-                        continue
+                    item_id = str(item.get("Ref_Key") or item.get("Code") or item.get("ID") or "")
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     batch.append(SlimDocument(id=f"1c:{host_tag}:{entity}:{item_id}"))
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.warning("Error fetching 1C slim IDs for %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch

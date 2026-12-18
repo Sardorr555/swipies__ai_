@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives import hashes
 
 logger = logging.getLogger("KeyCrypto")
 
-SENSITIVE_KEY_PATTERNS = {"api_key", "secret_key", "password", "token", "access_token", "private_key", "key", "secret", "credential", "auth"}
+SENSITIVE_KEY_PATTERNS = {"webhook_url", "api_key", "secret_key", "password", "token", "access_token", "private_key", "key", "secret", "credential", "auth"}
 DENY_BY_DEFAULT_SECTIONS = frozenset({"credentials", "auth_config", "headers"})
 
 INSECURE_DEFAULT_KEYS = frozenset({
@@ -475,6 +475,8 @@ def mask_connector_config(config: dict, secret: str = None) -> dict:
             return [_mask_val(k, item, in_scope) if isinstance(item, (dict, list)) else item for item in v]
         elif isinstance(v, str):
             plain_val = decrypt_api_key(v, secret) if is_encrypted_key(v) else v
+            if k_lower in {"access_token", "webhook_url"} and plain_val:
+                return "********"
             if "://" in plain_val and (has_embedded_url_credentials(plain_val) or k_lower in {"instance_url", "url", "site_url", "container_url", "base_url", "rss_url", "sitemap_url"}):
                 return sanitize_url_credentials(plain_val)
             if _is_sensitive_connector_key(k, in_scope, plain_val):

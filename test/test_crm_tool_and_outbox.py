@@ -40,7 +40,7 @@ settings.init_settings = lambda *a, **kw: None
 
 from peewee import SqliteDatabase
 from common.constants import RetCode
-from api.db.db_models import DB
+from api.db.db_models import DB, Connector
 from api.db.crm_models import CRMConnection, CRMOutbox
 
 DB.connection_context = lambda: (lambda fn: fn)
@@ -92,16 +92,17 @@ class TestCreateIncomingLeadTool(unittest.TestCase):
         warnings.filterwarnings("ignore", message=".*doesn't match a supported version.*")
         warnings.filterwarnings("ignore", category=ResourceWarning)
         self.test_db = SqliteDatabase("file:crm_tool_lead_mem?mode=memory&cache=shared", uri=True)
+        self._orig_source_db = Connector._meta.database
         self._orig_db_conn = CRMConnection._meta.database
         self._orig_db_outbox = CRMOutbox._meta.database
         self._orig_db_atomic = DB.atomic
         CRMConnection._meta.database = self.test_db
         CRMOutbox._meta.database = self.test_db
         DB.atomic = lambda *args, **kwargs: self.test_db.atomic()
-        self.test_db.bind([CRMConnection, CRMOutbox])
+        self.test_db.bind([CRMConnection, CRMOutbox, Connector])
 
         self.test_db.connect()
-        self.test_db.create_tables([CRMConnection, CRMOutbox], safe=True)
+        self.test_db.create_tables([CRMConnection, CRMOutbox, Connector], safe=True)
         CRMConnection.delete().execute()
         CRMOutbox.delete().execute()
 
@@ -124,11 +125,70 @@ class TestCreateIncomingLeadTool(unittest.TestCase):
         self.connection = conn
 
     def tearDown(self):
+        Connector._meta.database = self._orig_source_db
         CRMConnection._meta.database = self._orig_db_conn
         CRMOutbox._meta.database = self._orig_db_outbox
         DB.atomic = self._orig_db_atomic
         if not self.test_db.is_closed():
             self.test_db.close()
+
+    def _portal(self):
+        return dict(id=self._testMethodName[-30:], tenant_id=self.tenant_id, name="Portal",
+                    source="kommo", input_type="poll",
+                    config={"credentials": {"subdomain": "sales", "access_token": "test-original"},
+                            "sync_frequency": "1h", "management_enabled": False})
+
+    def test_linked_masked_edit_preserves_rotated_token(self):
+        from api.utils.key_crypto import mask_connector_config
+
+        fields = self._portal()
+        cid = fields["id"]
+        CRMConnectionService.save_linked_connector(fields, create=True)
+        source = Connector.get_by_id(cid)
+        self.assertEqual(source.refresh_freq, 60)
+        row = CRMConnection.get_by_id(cid)
+        self.assertEqual(CRMConnectionService.get_decrypted_config(row)["zone"], "kommo.com")
+        self.assertFalse(CRMConnectionService.is_management_enabled(row))
+        self.assertFalse(CRMConnectionService.resolve_active_connection(self.tenant_id, cid, require_management=True)[0])
+        self.assertTrue(CRMConnectionService.update_config(cid, self.tenant_id, {"access_token": "rotated"}))
+        cfg = mask_connector_config(source.config)
+        cfg.update(management_enabled=True, sync_frequency="manual")
+        CRMConnectionService.save_linked_connector({"id": cid, "config": cfg})
+        row = CRMConnection.get_by_id(cid)
+        self.assertTrue(CRMConnectionService.is_management_enabled(row))
+        self.assertEqual(CRMConnectionService.get_decrypted_config(row)["access_token"], "rotated")
+        self.assertEqual(Connector.get_by_id(cid).refresh_freq, 0)
+        CRMConnectionService.delete_linked_connector(source)
+        self.assertIsNone(CRMConnection.get_or_none(CRMConnection.id == cid))
+        self.assertIsNone(Connector.get_or_none(Connector.id == cid))
+
+    def test_rollback_if_mirror_creation_fails(self):
+        fields = self._portal()
+        with patch.object(CRMConnection, "create", side_effect=RuntimeError("write interrupted")):
+            with self.assertRaises(RuntimeError):
+                CRMConnectionService.save_linked_connector(fields, create=True)
+        self.assertIsNone(Connector.get_or_none(Connector.id == fields["id"]))
+
+    def test_inactive_connection_cannot_be_revived_by_source(self):
+        fields = self._portal()
+        CRMConnectionService.save_linked_connector(fields, create=True)
+        cid = fields["id"]
+        CRMConnectionService.update_status(cid, self.tenant_id, "reauth_required")
+        self.assertFalse(CRMConnectionService.resolve_active_connection(self.tenant_id, cid)[0])
+        self.assertFalse(CRMConnectionService.resolve_active_connection("other", cid)[0])
+        self.assertEqual(CRMConnection.get_by_id(cid).status, "reauth_required")
+
+    def test_legacy_mirror_respects_disabled_source(self):
+        fields = self._portal()
+        fields["id"] = self.connection.id
+        Connector.create(**fields)
+        self.assertFalse(CRMConnectionService.is_management_enabled(self.connection))
+        with self.assertRaises(PermissionError):
+            CRMOutboxService.enqueue(self.tenant_id, self.connection.id, {"name": "test"})
+
+    def test_string_write_flags(self):
+        for disabled in ["0", "false", "False", "off", False]:
+            self.assertFalse(CRMProviderBase.is_management_enabled({"management_enabled": disabled}))
 
     def _create_tool(self, canvas, allow_anonymous=False, connection_id=None, default_region="US"):
         param = CreateIncomingLeadParam()
@@ -555,16 +615,17 @@ class TestCRMOutboxWorker(unittest.TestCase):
         warnings.filterwarnings("ignore", message=".*doesn't match a supported version.*")
         warnings.filterwarnings("ignore", category=ResourceWarning)
         self.test_db = SqliteDatabase(f"file:crm_worker_mem_{self._testMethodName}?mode=memory&cache=shared", uri=True)
+        self._orig_source_db = Connector._meta.database
         self._orig_db_conn = CRMConnection._meta.database
         self._orig_db_outbox = CRMOutbox._meta.database
         self._orig_db_atomic = DB.atomic
         CRMConnection._meta.database = self.test_db
         CRMOutbox._meta.database = self.test_db
         DB.atomic = lambda *args, **kwargs: self.test_db.atomic()
-        self.test_db.bind([CRMConnection, CRMOutbox])
+        self.test_db.bind([CRMConnection, CRMOutbox, Connector])
 
         self.test_db.connect()
-        self.test_db.create_tables([CRMConnection, CRMOutbox], safe=True)
+        self.test_db.create_tables([CRMConnection, CRMOutbox, Connector], safe=True)
         CRMConnection.delete().execute()
         CRMOutbox.delete().execute()
         CRMProviderRegistry.clear()
@@ -591,6 +652,7 @@ class TestCRMOutboxWorker(unittest.TestCase):
     def tearDown(self):
         self._license_patcher.stop()
         CRMProviderRegistry.clear()
+        Connector._meta.database = self._orig_source_db
         CRMConnection._meta.database = self._orig_db_conn
         CRMOutbox._meta.database = self._orig_db_outbox
         DB.atomic = self._orig_db_atomic
@@ -670,6 +732,41 @@ class TestCRMOutboxWorker(unittest.TestCase):
         self.assertEqual(tasks2[0].id, rec.id)
         self.assertEqual(tasks2[0].lease_owner, "worker-2")
 
+    def test_unconfirmed_leads_are_never_counted_or_replayed(self):
+        provider = DummyProvider("amocrm")
+        CRMProviderRegistry.register("amocrm", provider)
+        worker = CRMOutboxWorker(worker_id="first")
+        for i, result in enumerate([None, {}, {"lead_id": "None"}, {"success": False, "lead_id": "7"},
+                                    {"supported": False, "lead_id": "7"}]):
+            task, _ = CRMOutboxService.enqueue(self.tenant_id, self.connection.id, {"name": str(i)}, business_key=str(i))
+            with patch.object(provider, "create_lead", return_value=result) as send:
+                self.assertEqual(worker.run_once(), 1)  # one claim, zero confirmed sends
+                self.assertEqual(worker.run_once(), 0)
+                send.assert_called_once()
+            self.assertEqual(CRMOutbox.get_by_id(task.id).status, "DEAD_LETTER")
+        self.assertEqual(worker.processed_count, 0)
+
+    def test_confirmed_remote_write_local_failure_needs_review(self):
+        provider = DummyProvider("amocrm")
+        CRMProviderRegistry.register("amocrm", provider)
+        worker = CRMOutboxWorker(worker_id="first")
+        task, _ = CRMOutboxService.enqueue(self.tenant_id, self.connection.id, {"name": "test"})
+        with patch.object(CRMOutboxService, "complete_task", side_effect=RuntimeError):
+            worker.run_once()
+            worker.run_once()
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(CRMOutbox.get_by_id(task.id).status, "DEAD_LETTER")
+
+    def test_stale_worker_does_not_send(self):
+        provider = DummyProvider("amocrm")
+        CRMProviderRegistry.register("amocrm", provider)
+        CRMOutboxService.enqueue(self.tenant_id, self.connection.id, {"name": "test"})
+        task = CRMOutboxService.claim_batch("first", batch_size=1, lease_duration_seconds=60)[0]
+        CRMOutbox.update(lease_owner="second").where(CRMOutbox.id == task.id).execute()
+        self.assertFalse(CRMOutboxWorker(worker_id="first").process_task(task))
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(CRMOutbox.get_by_id(task.id).lease_owner, "second")
+
     def test_successful_dispatch_amocrm(self):
         provider = DummyProvider("amocrm")
         CRMProviderRegistry.register("amocrm", provider)
@@ -743,7 +840,8 @@ class TestCRMOutboxWorker(unittest.TestCase):
         now_ms = int(time.time() * 1000)
         self.assertGreater(updated.next_retry_at, now_ms)
         self.assertIn("retry_1", updated.error_log)
-        self.assertIn("Mock network timeout", updated.error_log["retry_1"]["error"])
+        self.assertEqual(updated.error_log["retry_1"]["error"], "RuntimeError")
+        self.assertNotIn("Mock network timeout", str(updated.error_log))
 
     def test_dead_letter_transition(self):
         provider = DummyProvider("amocrm")

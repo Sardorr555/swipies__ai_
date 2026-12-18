@@ -431,7 +431,7 @@ export const generateDataSourceInfo = (t: TFunction) => {
       icon: <SvgIcon name={'data-source/salesforce'} width={38} />,
     },
     [DataSourceKey.AMOCRM]: {
-      name: 'amoCRM (CRM demo)',
+      name: 'amoCRM',
       description: t(`setting.${DataSourceKey.AMOCRM}Description`, {
         defaultValue:
           'Connect amoCRM account to sync leads, contacts, deals, and pipeline stages with real-time updates.',
@@ -439,7 +439,7 @@ export const generateDataSourceInfo = (t: TFunction) => {
       icon: <SvgIcon name={'data-source/amocrm'} width={38} />,
     },
     [DataSourceKey.KOMMO]: {
-      name: 'Kommo (CRM demo)',
+      name: 'Kommo',
       description: t(`setting.${DataSourceKey.KOMMO}Description`, {
         defaultValue:
           'Connect Kommo CRM for messenger-based lead management, sales pipeline synchronization, and contact activity.',
@@ -447,7 +447,7 @@ export const generateDataSourceInfo = (t: TFunction) => {
       icon: <SvgIcon name={'data-source/kommo'} width={38} />,
     },
     [DataSourceKey.BITRIX24]: {
-      name: 'Bitrix24 (CRM demo)',
+      name: 'Bitrix24',
       description: t(`setting.${DataSourceKey.BITRIX24}Description`, {
         defaultValue:
           'Connect Bitrix24 CRM portal to index leads, deals, companies, and communications through REST API.',
@@ -455,7 +455,7 @@ export const generateDataSourceInfo = (t: TFunction) => {
       icon: <SvgIcon name={'data-source/bitrix24'} width={38} />,
     },
     [DataSourceKey.HUBSPOT]: {
-      name: 'HubSpot (CRM demo)',
+      name: 'HubSpot',
       description: t(`setting.${DataSourceKey.HUBSPOT}Description`, {
         defaultValue:
           'Connect HubSpot CRM to index contacts, companies, deals, tickets, and engagement activities.',
@@ -463,7 +463,7 @@ export const generateDataSourceInfo = (t: TFunction) => {
       icon: <SvgIcon name={'data-source/hubspot'} width={38} />,
     },
     [DataSourceKey.ONE_C]: {
-      name: '1C:Enterprise (CRM demo)',
+      name: '1C:Enterprise',
       description: t(`setting.${DataSourceKey.ONE_C}Description`, {
         defaultValue:
           'Connect 1C:Enterprise to query inventory balances and stock levels over standard OData REST interface.',
@@ -730,22 +730,22 @@ const generateDataSourceFormFields = (t: TFunction) => ({
       label: 'Integration ID (Client ID)',
       name: 'config.credentials.client_id',
       type: FormFieldType.Text,
-      required: true,
+      required: false,
       tooltip: 'amoCRM Integration Client ID',
     },
     {
       label: 'Secret Key (Client Secret)',
       name: 'config.credentials.client_secret',
       type: FormFieldType.Password,
-      required: true,
+      required: false,
       tooltip: 'amoCRM Integration Secret Key',
     },
     {
-      label: 'Authorization Code / Access Token',
+      label: 'Access Token',
       name: 'config.credentials.access_token',
       type: FormFieldType.Password,
-      required: false,
-      tooltip: 'Authorization Code or Long-lived Token',
+      required: true,
+      tooltip: 'Use a valid bearer token or a long-lived access token',
     },
     {
       label: 'CRM Management (Write / Actions)',
@@ -812,22 +812,22 @@ const generateDataSourceFormFields = (t: TFunction) => ({
       label: 'Integration ID (Client ID)',
       name: 'config.credentials.client_id',
       type: FormFieldType.Text,
-      required: true,
+      required: false,
       tooltip: 'Kommo Integration Client ID',
     },
     {
       label: 'Secret Key (Client Secret)',
       name: 'config.credentials.client_secret',
       type: FormFieldType.Password,
-      required: true,
+      required: false,
       tooltip: 'Kommo Integration Secret Key',
     },
     {
-      label: 'Authorization Code / Access Token',
+      label: 'Access Token',
       name: 'config.credentials.access_token',
       type: FormFieldType.Password,
-      required: false,
-      tooltip: 'Authorization Code or Long-lived Token',
+      required: true,
+      tooltip: 'Use a valid bearer token or a long-lived access token',
     },
     {
       label: 'CRM Management (Write / Actions)',
@@ -891,12 +891,12 @@ const generateDataSourceFormFields = (t: TFunction) => ({
       tooltip: 'Your Bitrix24 portal domain (e.g. your-company.bitrix24.com or .ru)',
     },
     {
-      label: 'Webhook URL / Access Token',
+      label: 'Inbound Webhook URL or Key',
       name: 'config.credentials.access_token',
       type: FormFieldType.Password,
       required: true,
       placeholder: 'https://your-company.bitrix24.com/rest/1/webhook_key/',
-      tooltip: 'Bitrix24 inbound webhook URL or OAuth token',
+      tooltip: 'Use the full inbound webhook URL or the path rest/user_id/key',
     },
     {
       label: 'CRM Management (Write / Actions)',
@@ -1036,14 +1036,6 @@ const generateDataSourceFormFields = (t: TFunction) => ({
       type: FormFieldType.Password,
       required: true,
       tooltip: '1C User password',
-    },
-    {
-      label: 'CRM Management (Write / Actions)',
-      name: 'config.management_enabled',
-      type: FormFieldType.Switch,
-      required: false,
-      defaultValue: true,
-      tooltip: 'Enable or disable CRM management (creating and updating leads, deals, contacts). When disabled, CRM data extraction and sync to Knowledge Base remain active (read-only mode).',
     },
     {
       label: 'Catalogs / Entities (Optional)',
@@ -3081,7 +3073,7 @@ export const DataSourceFormDefaultValues = {
     name: '',
     source: DataSourceKey.ONE_C,
     config: {
-      management_enabled: true,
+      management_enabled: false,
       catalogs: 'Catalog_Номенклатура',
       sync_frequency: '1h',
       batch_size: 50,

@@ -55,7 +55,7 @@ var (
 )
 
 var sensitiveKeyPatterns = []string{
-	"api_key", "secret_key", "password", "token", "access_token",
+	"webhook_url", "api_key", "secret_key", "password", "token", "access_token",
 	"private_key", "key", "secret", "client_secret", "credential", "auth",
 }
 
@@ -660,7 +660,9 @@ func maskConnectorMap(m map[string]any, inScope bool) map[string]any {
 					plainVal = dec
 				}
 			}
-			if strings.Contains(plainVal, "://") && (HasEmbeddedURLCredentials(plainVal) || kLower == "instance_url" || kLower == "url" || kLower == "site_url" || kLower == "rss_url" || kLower == "sitemap_url") {
+			if (kLower == "webhook_url" || kLower == "access_token") && plainVal != "" {
+				result[k] = "********"
+			} else if strings.Contains(plainVal, "://") && (HasEmbeddedURLCredentials(plainVal) || kLower == "instance_url" || kLower == "url" || kLower == "site_url" || kLower == "rss_url" || kLower == "sitemap_url") {
 				result[k] = SanitizeURLCredentials(plainVal)
 			} else if isSensitiveKey(k, subInScope, plainVal) {
 				if plainVal != "" {

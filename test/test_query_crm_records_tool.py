@@ -286,6 +286,33 @@ class TestQueryCRMRecordsTool(unittest.TestCase):
             self.assertEqual(results[0]["status"], "contractsent")
             self.assertEqual(results[0]["price"], "25000")
 
+    def _run_sql(self, sql):
+        param = QueryCRMRecordsParam()
+        param.connection_id = self.connection.id
+        tool = QueryCRMRecords(canvas=DummyMockCanvas(self.tenant_id, channel="web"), id="sales", param=param)
+        tool._invoke(sql=sql)
+        return tool.output("json")
+
+    def test_filter_cache_sort_and_projection(self):
+        records = [{"price": "9", "title": "Small"}, {"price": "11", "title": "Mid"},
+                   {"price": "100", "title": "Large", "raw": {"private": "value"}}]
+        with patch.object(Bitrix24Client, "query_records", return_value=records) as fetch:
+            sql = "SELECT title, price FROM deals WHERE price > 10 ORDER BY price DESC LIMIT 1"
+            self.assertEqual(self._run_sql(sql), [{"title": "Large", "price": "100"}])
+            self.assertEqual(self._run_sql(sql.replace("> 10 ", "> 101 ")), [])
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_aggregate_respects_currencies(self):
+        records = [{"price": 5, "currency": "USD"}, {"price": "10", "currency": "UZS"},
+                   {"price": 3, "currency": "USD"}]
+        with patch.object(Bitrix24Client, "query_records", return_value=records):
+            rows = self._run_sql("SELECT SUM(price) FROM deals")
+            self.assertEqual({row["currency"]: row["sum"] for row in rows}, {"USD": 8, "UZS": 10})
+
+    def test_count_empty(self):
+        with patch.object(Bitrix24Client, "query_records", return_value=[]):
+            self.assertEqual(self._run_sql("SELECT COUNT(*) FROM deals"), [{"count": 0}])
+
     def test_query_crm_records_tool_success_markdown_and_json(self):
         """Verify full execution of QueryCRMRecords tool outputs Markdown and JSON."""
         canvas = DummyMockCanvas(self.tenant_id, channel="web")

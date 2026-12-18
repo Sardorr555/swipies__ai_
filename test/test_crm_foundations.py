@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore", message=".*doesn't match a supported version.*
 
 from peewee import SqliteDatabase
 
-from api.db.db_models import DB
+from api.db.db_models import DB, Connector
 DB.connection_context = lambda: (lambda fn: fn)
 DB.connect = lambda *a, **kw: True
 DB.close = lambda *a, **kw: None
@@ -47,6 +47,7 @@ class TestCRMFoundations(unittest.TestCase):
 
         # Enforce in-memory SQLite isolation (:memory:)
         self.test_db = SqliteDatabase(":memory:")
+        self._orig_source_db = Connector._meta.database
         self._orig_db_conn = CRMConnection._meta.database
         self._orig_db_outbox = CRMOutbox._meta.database
         self._orig_atomic = getattr(DB, "atomic", None)
@@ -62,11 +63,12 @@ class TestCRMFoundations(unittest.TestCase):
         CRMOutbox._meta.database = self.test_db
         DB.atomic = lambda *args, **kwargs: self.test_db.atomic()
 
-        self.test_db.bind([CRMConnection, CRMOutbox])
+        self.test_db.bind([CRMConnection, CRMOutbox, Connector])
         self.test_db.connect()
-        self.test_db.create_tables([CRMConnection, CRMOutbox])
+        self.test_db.create_tables([CRMConnection, CRMOutbox, Connector])
 
     def tearDown(self):
+        Connector._meta.database = self._orig_source_db
         CRMConnection._meta.database = self._orig_db_conn
         CRMOutbox._meta.database = self._orig_db_outbox
         if self._orig_atomic:
@@ -227,6 +229,7 @@ class TestCRMFoundations(unittest.TestCase):
     # -------------------------------------------------------------------------
     def test_crm_outbox_dedup_and_leases(self):
         """Verify 24h deduplication, atomic batch claiming, and retry backoff."""
+        CRMConnectionService.save_connection(tenant_id="tenant-outbox", name="Outbox fixture", connection_id="conn-1")
         b_key = "hmac-sha256-hash-phone-123"
         task1, created1 = CRMOutboxService.enqueue(
             tenant_id="tenant-outbox",

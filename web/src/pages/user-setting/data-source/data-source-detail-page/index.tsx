@@ -31,6 +31,8 @@ import { FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
+  CrmDataSourceKeys,
+  DataSourceKey,
   DataSourceFormDefaultValues,
   getCommonExtraDefaultValues,
   getDataSourceFormBaseFields,
@@ -137,7 +139,10 @@ const SourceDetailPage = () => {
     const allFields = [
       ...baseFields,
       ...getDataSourceFieldsWithExtras(t, detail.source as any),
-      ...customFields,
+      ...customFields.filter(
+        (field) => field.name !== 'refresh_freq' ||
+          !CrmDataSourceKeys.includes(detail.source as DataSourceKey),
+      ),
     ] as FormFieldConfig[];
     return allFields.map((field) => ({
       ...field,

@@ -203,9 +203,17 @@ class SyncBase:
             except asyncio.TimeoutError:
                 msg = f"Task timeout after {task['timeout_secs']} seconds"
                 SyncLogsService.update_by_id(task["id"], {"status": TaskStatus.FAIL, "error_msg": msg})
+                if is_crm_source(self.SOURCE_NAME):
+                    self._reschedule_crm(task)
                 return
 
             except Exception as ex:
+                if is_crm_source(self.SOURCE_NAME):
+                    # Avoid persisting provider URLs, request data or raw responses.
+                    SyncLogsService.update_by_id(task["id"], {
+                        "status": TaskStatus.FAIL, "error_msg": f"CRM sync failed ({type(ex).__name__})"})
+                    self._reschedule_crm(task)
+                    return
                 msg = "\n".join(
                     [
                         "".join(traceback.format_exception_only(None, ex)).strip(),
@@ -229,6 +237,13 @@ class SyncBase:
                 task["kb_id"],
                 task_type=ConnectorTaskType.PRUNE,
             )
+
+    def _reschedule_crm(self, task):
+        SyncLogsService.schedule(
+            task["connector_id"], task["kb_id"], task.get("poll_range_start"),
+            task_type=task.get("task_type", ConnectorTaskType.SYNC),
+            reindex=task.get("reindex") == "1",
+        )
 
     async def _run_task_logic(self, task: dict):
         task_type = task.get("task_type", ConnectorTaskType.SYNC)
@@ -323,6 +338,8 @@ class SyncBase:
             summary = f"{summary}, skipped={failed_docs}"
         logging.info(summary)
 
+        if is_crm_source(self.SOURCE_NAME) and (failed_docs or had_parse_errors):
+            raise RuntimeError("Incomplete CRM batch. Retaining previous sync cursor.")
         if isinstance(self, _CursorPersistingSyncBase) and failed_docs == 0 and not had_parse_errors:
             self.connector.persist_sync_state()
         SyncLogsService.done(task["id"], task["connector_id"])
@@ -337,6 +354,8 @@ class SyncBase:
 
         file_list = self._collect_prune_snapshot(task)
         if file_list is None:
+            if is_crm_source(self.SOURCE_NAME):
+                raise RuntimeError("CRM listing incomplete. Pruning canceled.")
             logging.warning(
                 "%s prune snapshot retrieval failed (connector_id=%s, kb_id=%s)",
                 self.SOURCE_NAME,
@@ -2337,8 +2356,8 @@ class Bitrix24(SyncBase):
             batch_size=batch_size,
             entities=entities,
         )
-        self.connector.load_credentials(self.conf.get("credentials") or {})
-        self.connector.validate_connector_settings()
+        self.connector.load_credentials(self.conf.get("credentials") or self.conf)
+        await asyncio.to_thread(self.connector.validate_connector_settings)
 
         poll_start = task.get("poll_range_start")
         if task.get("reindex") == "1" or not poll_start:
@@ -2352,6 +2371,20 @@ class Bitrix24(SyncBase):
         domain = (self.conf.get("credentials") or {}).get("domain", "")
         self.log_connection("Bitrix24", f"{domain} entities({','.join(self.connector.entities)})", task)
         return document_generator
+
+
+def _amo_sync_credentials(credentials, task):
+    """OAuth rotations live in the tenant's CRM connection, not the saved UI form."""
+    if not credentials.get("refresh_token"):
+        return credentials
+    from api.crm.clients.amocrm import AmoCRMClient
+    from api.db.services.crm_service import CRMConnectionService
+    found, row = CRMConnectionService.resolve_active_connection(task["tenant_id"], task["connector_id"])
+    if not found or row.crm_type != "amocrm":
+        raise RuntimeError("Active amoCRM connection required for OAuth sync")
+    config = CRMConnectionService.get_decrypted_config(row)
+    config.update(connection_id=row.id, tenant_id=row.tenant_id, token_version=row.token_version)
+    return AmoCRMClient().ready_config(config)
 
 
 class AmoCRM(SyncBase):
@@ -2378,8 +2411,9 @@ class AmoCRM(SyncBase):
             batch_size=batch_size,
             entities=entities,
         )
-        self.connector.load_credentials(self.conf.get("credentials") or {})
-        self.connector.validate_connector_settings()
+        credentials = await asyncio.to_thread(_amo_sync_credentials, self.conf.get("credentials") or self.conf, task)
+        self.connector.load_credentials(credentials)
+        await asyncio.to_thread(self.connector.validate_connector_settings)
 
         poll_start = task.get("poll_range_start")
         if task.get("reindex") == "1" or not poll_start:
@@ -2420,8 +2454,9 @@ class Kommo(SyncBase):
             entities=entities,
             is_kommo=True,
         )
-        self.connector.load_credentials(self.conf.get("credentials") or {})
-        self.connector.validate_connector_settings()
+        credentials = await asyncio.to_thread(_amo_sync_credentials, self.conf.get("credentials") or self.conf, task)
+        self.connector.load_credentials(credentials)
+        await asyncio.to_thread(self.connector.validate_connector_settings)
 
         poll_start = task.get("poll_range_start")
         if task.get("reindex") == "1" or not poll_start:
@@ -2461,8 +2496,8 @@ class HubSpot(SyncBase):
             batch_size=batch_size,
             entities=entities,
         )
-        self.connector.load_credentials(self.conf.get("credentials") or {})
-        self.connector.validate_connector_settings()
+        self.connector.load_credentials(self.conf.get("credentials") or self.conf)
+        await asyncio.to_thread(self.connector.validate_connector_settings)
 
         poll_start = task.get("poll_range_start")
         if task.get("reindex") == "1" or not poll_start:
@@ -2502,8 +2537,8 @@ class OneC(SyncBase):
             batch_size=batch_size,
             catalogs=catalogs,
         )
-        self.connector.load_credentials(self.conf.get("credentials") or {})
-        self.connector.validate_connector_settings()
+        self.connector.load_credentials(self.conf.get("credentials") or self.conf)
+        await asyncio.to_thread(self.connector.validate_connector_settings)
 
         poll_start = task.get("poll_range_start")
         if task.get("reindex") == "1" or not poll_start:
@@ -2560,6 +2595,7 @@ func_factory = {
     FileSource.REST_API: REST_API,
     FileSource.XQUIK: Xquik,
     FileSource.BITRIX24: Bitrix24,
+    "bitrix24_onprem": Bitrix24,
     FileSource.AMOCRM: AmoCRM,
     FileSource.KOMMO: Kommo,
     FileSource.HUBSPOT: HubSpot,

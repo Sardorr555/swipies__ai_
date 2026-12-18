@@ -231,6 +231,10 @@ CONNECTOR_BY_SOURCE: dict[str, type] = {
 
 
 def build_connector_for_source(source: str, config: dict[str, Any]) -> Any:
+    if source == "bitrix24_onprem":
+        source = "bitrix24"
+    if source == "kommo":
+        config = {**config, "source": "kommo"}
     connector_cls = CONNECTOR_BY_SOURCE.get(source)
     if connector_cls is None:
         raise ConnectorValidationError(f"Unsupported data source type: {source}")

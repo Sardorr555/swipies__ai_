@@ -21,13 +21,13 @@ The owner explicitly deferred Git push and publication. See
 | **Криптография коннекторов** | **Завершено** | 100% PASS (15/15) | AES-256-GCM + HKDF, ротация keyring, decrypt-only для дефолтов |
 | **Маскирование в API** | **Завершено** | 100% PASS (мутация проверена) | Защита GET/POST/PATCH коннекторов от утечки в тело ответа |
 | **CLI миграции учетных данных** | **Завершено** | Проверено `--dry-run` | `api/scripts/migrate_connector_credentials.py` |
-| **CRM Ядро и Лицензионный гейт** | **Завершено** | 100% PASS | Требует `features: ["crm"]` в лицензии, fail-closed |
-| **amoCRM / Kommo Адаптер** | **Завершено** | 100% PASS | OAuth2 с фехтованием версий `token_version` и Redis-локом |
-| **Bitrix24 Адаптер** | **Завершено** | 100% PASS | Входящие вебхуки, 2 req/s лимитер, маскирование пути токена |
-| **1С:Предприятие (Остатки)** | **Завершено** | 100% PASS | OData v3/v4, read-only вызовы баланса номенклатуры |
-| **CRM Outbox Worker** | **Завершено** | 100% PASS | Лизинг записей, экспоненциальный бэкофф, дедупликация |
-| **Агентские CRM-тулы** | **Завершено** | 100% PASS | `check_stock`, `create_incoming_lead`, `query_crm_records` |
-| **CRM как Data Source (RAG)** | **Завершено** | 100% PASS | Индексация лидов, контактов, сделок в базы знаний |
+| **CRM Ядро и Лицензионный гейт** | Локально | Тесты с имитацией CRM | Требует `features: ["crm"]` в лицензии, fail-closed |
+| **amoCRM / Kommo Адаптер** | Локально | Тесты с имитацией CRM | OAuth2 с фехтованием версий `token_version` и Redis-локом |
+| **Bitrix24 Адаптер** | Локально | Тесты с имитацией CRM | Входящие вебхуки, 2 req/s лимитер, маскирование пути токена |
+| **1С:Предприятие (Остатки)** | Локально | Тесты с имитацией CRM | OData v3/v4, read-only вызовы баланса номенклатуры |
+| **CRM Outbox Worker** | Локально | Тесты с имитацией CRM | Проверка аренды, дедупликация, ручная сверка неподтверждённых лидов |
+| **Агентские CRM-тулы** | Локально | Тесты с имитацией CRM | `check_stock`, `create_incoming_lead`, `query_crm_records` |
+| **CRM как Data Source (RAG)** | Локально | Тесты с имитацией CRM | Индексация лидов, контактов, сделок в базы знаний |
 | **Пользовательская телеметрия & Аналитика активности** | **Завершено** | 100% PASS | Сбор кликов, времени в модулях, DAU, отдельный раздел в админке |
 | **Swipies Ads Engine** | **Завершено** | Проверено | 36 таблиц БД, 14 вкладок UI, спонсорские промпты для Free |
 | **Atmos Payment & Billing** | **Завершено** | Проверено | Подписки, промокоды, DEV merchant (store_id 10577) |
@@ -49,9 +49,9 @@ The owner explicitly deferred Git push and publication. See
   - При отправке маскированного значения `********` в PATCH-запросе существующий секрет сохраняется в базе без перезаписи.
 
 ### 2.2. CRM v1 Интеграция (Commits `4612f87b4` — `6a35606d0`)
-- **Статус:** Ядро, адаптеры, воркер и инструменты завершены и покрыты тестами.
+- 2026-12-15. Локально проверены Python API, адаптеры, очередь и формы источников. Проверка на тестовых порталах amoCRM, Kommo, Bitrix24, HubSpot и 1С остаётся открытой. См. [ADR-013](decisions/ADR-013-crm-sync-and-delivery.md) и [план проверки](handoffs/2026-12-15-crm.md).
 - **Файлы:**
-  - Модели: [`api/db/crm_models.py`](../../api/db/crm_models.py) (`TenantCRMConfig`, `CRMOutboxLead`, `CRMRecordCache`).
+  - Модели: [`api/db/crm_models.py`](../../api/db/crm_models.py) (`CRMConnection`, `CRMOutbox`).
   - Сервис: [`api/db/services/crm_service.py`](../../api/db/services/crm_service.py).
   - Адаптеры: [`api/crm/clients/amocrm.py`](../../api/crm/clients/amocrm.py), [`bitrix24.py`](../../api/crm/clients/bitrix24.py), [`one_c.py`](../../api/crm/clients/one_c.py), [`hubspot.py`](../../api/crm/clients/hubspot.py).
   - Инструменты агента: [`agent/tools/check_stock.py`](../../agent/tools/check_stock.py), [`create_incoming_lead.py`](../../agent/tools/create_incoming_lead.py), [`query_crm_records.py`](../../agent/tools/query_crm_records.py).
@@ -88,7 +88,7 @@ The owner explicitly deferred Git push and publication. See
 
 1. **Открытый текст в Canvas DSL и MCP Server:**
    - Модели `UserCanvas.dsl` ([`api/db/db_models.py:1641`](../../api/db/db_models.py#L1641)) и `MCPServer.headers` ([`api/db/db_models.py:1682`](../../api/db/db_models.py#L1682)) хранят конфигурацию нод в нешифрованном виде.
-   - **Решение в CRM:** Мы целенаправленно обошли эту уязвимость: секреты CRM не хранятся в нодах Canvas, а извлекаются на лету из зашифрованной таблицы `TenantCRMConfig` по `tenant_id`.
+   - **Решение в CRM:** Мы целенаправленно обошли эту уязвимость: секреты CRM не хранятся в нодах Canvas, а извлекаются на лету из зашифрованной таблицы `CRMConnection` по `tenant_id`.
 2. **Go Upstream Build:**
    - upstream репозиторий `infiniflow/ragflow` v0.27.2 содержит ошибки компиляции Go в `internal/dao/tenant_model_provider.go` и `internal/service/user.go`. В ветке `test` они исправлены локально, но сборка полного бинарника требует CGO и проприетарных библиотек `office_oxide`. Разработка бизнес-логики продолжается на Python.
 3. **Bitrix24 OAuth:**

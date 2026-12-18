@@ -209,7 +209,7 @@ class CreateIncomingLead(ToolBase, ABC):
 
         # 5. Resolve active CRMConnection & configured region (Point 6)
         conn_id = getattr(self._param, "connection_id", "") or ""
-        ok, conn = CRMConnectionService.resolve_active_connection(tenant_id, conn_id if conn_id else None)
+        ok, conn = CRMConnectionService.resolve_active_connection(tenant_id, conn_id or None, for_lead=True)
         if not ok or not conn:
             if conn_id:
                 raise ValueError(f"Configured CRM connection '{conn_id}' was not found for tenant '{tenant_id}'.")
@@ -230,7 +230,7 @@ class CreateIncomingLead(ToolBase, ABC):
         # Strict E.164 regex: +[1-9][0-9]{1,14} with minimum subscriber length (total length >= 7)
         if not re.fullmatch(r"^\+[1-9]\d{1,14}$", phone_e164) or len(phone_e164) < 7:
             raise ValueError(
-                f"Invalid phone number format: '{raw_phone}'. Must be a valid international phone number in E.164 format (e.g. +14155552671)."
+                "Invalid phone number format. Must be a valid international phone number in E.164 format (e.g. +14155552671)."
             )
 
         # 6. Deduplication & Outbox enqueue (T5.5)

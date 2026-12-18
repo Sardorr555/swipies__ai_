@@ -96,7 +96,8 @@ class TestBitrix24ConnectorDeep:
         with pytest.raises(ConnectorValidationError):
             c.validate_connector_settings()
 
-    def test_api_auth_errors_handling(self):
+    @patch("common.data_source.bitrix24_connector.validate_crm_url_and_resolve", return_value=None)
+    def test_api_auth_errors_handling(self, mock_dns):
         c = Bitrix24Connector(webhook_url="https://test.bitrix24.com/rest/1/key/")
 
         # 401
@@ -117,7 +118,8 @@ class TestBitrix24ConnectorDeep:
             with pytest.raises(UnexpectedValidationError):
                 c.validate_connector_settings()
 
-    def test_successful_validation(self):
+    @patch("common.data_source.bitrix24_connector.validate_crm_url_and_resolve", return_value=None)
+    def test_successful_validation(self, mock_dns):
         c = Bitrix24Connector(webhook_url="https://test.bitrix24.com/rest/1/key/")
         mock_resp = MagicMock(status_code=200, ok=True)
         mock_resp.json.return_value = {"result": {"ID": {"type": "integer"}}}
@@ -183,6 +185,20 @@ class TestBitrix24ConnectorDeep:
         called_payload = mock_post.call_args[1]["json"]
         assert ">=DATE_MODIFY" in called_payload["filter"]
         assert "<=DATE_MODIFY" in called_payload["filter"]
+
+    def test_webhook_path_and_user_key(self):
+        for credentials in [{"user_id": "42", "access_token": "demo"}, {"access_token": "rest/42/demo"}]:
+            connector = Bitrix24Connector.build_connector({"credentials": dict(credentials, domain="portal.bitrix24.com")})
+            assert connector._get_base_url() == "https://portal.bitrix24.com/rest/42/demo"
+
+    def test_second_entity_failure_aborts_slim_listing(self):
+        from common.data_source.exceptions import ConnectorValidationError
+        c = Bitrix24Connector(entities=["contact", "deal"], batch_size=1)
+        with patch.object(c, "_fetch_entity_records", side_effect=[iter([{"ID": 1}]), TimeoutError()]):
+            listing = c.retrieve_all_slim_docs_perm_sync()
+            assert len(next(listing)) == 1
+            with pytest.raises(ConnectorValidationError, match="Incomplete"):
+                next(listing)
 
     def test_retrieve_all_slim_docs(self):
         c = Bitrix24Connector(
@@ -409,7 +425,9 @@ class TestOneCConnectorDeep:
              patch.object(c.transport, "get", return_value=mock_200):
             c.validate_connector_settings()
 
-    def test_load_from_state_odata_skip_paging(self):
+    @patch("common.data_source.onec_connector.validate_crm_url_and_resolve", return_value=None)
+    @patch("common.data_source.onec_connector.OneCCatalogProfiler.discover_category_tree", return_value={})
+    def test_load_from_state_odata_skip_paging(self, mock_tree, mock_dns):
         c = OneCConnector(
             base_url="https://1c.example.com/base/odata/standard.odata",
             username="user",
@@ -448,6 +466,24 @@ class TestOneCConnectorDeep:
 
 class TestSyncWorkersExecutionStep5:
     """Verify all 5 CRM sync workers execute, handle tasks, and emit documents properly."""
+
+    def test_manual_frequency_waits_for_explicit_run(self):
+        from api.db.services.connector_service import SyncLogsService
+        task = {"source": "hubspot", "config": {"sync_frequency": "manual"}, "update_time": 123}
+        assert SyncLogsService._manual_crm_waiting(task)
+        assert not SyncLogsService._manual_crm_waiting(dict(task, update_time=0))
+        assert not SyncLogsService._manual_crm_waiting(dict(task, source="other"))
+
+    @pytest.mark.asyncio
+    async def test_partial_snapshot_cannot_delete_existing_documents(self):
+        from api.db.services.connector_service import ConnectorService
+        worker = Bitrix24Worker({"sync_deleted_files": True})
+        task = dict(id="test", kb_id="kb", connector_id="conn", tenant_id="tenant")
+        with patch.object(worker, "_initialize_for_prune"), patch.object(worker, "_collect_prune_snapshot", return_value=None), \
+                patch.object(ConnectorService, "cleanup_stale_documents_for_task") as cleanup:
+            with pytest.raises(RuntimeError, match="incomplete"):
+                await worker._run_prune_task_logic(task)
+            cleanup.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_all_five_crm_workers_sync_execution(self):

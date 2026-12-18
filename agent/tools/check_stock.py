@@ -167,26 +167,18 @@ class CheckStock(ToolBase, ABC):
                     conn = c
                     break
             if not conn:
-                try:
-                    from api.db.services.connector_service import ConnectorService
-                    connectors = ConnectorService.query(tenant_id=tenant_id)
-                    for c in connectors:
-                        if getattr(c, "source", None) in ("1c", "1c_odata"):
-                            creds = (c.config or {}).get("credentials") or c.config or {}
-                            conn = CRMConnectionService.save_connection(
-                                tenant_id=tenant_id,
-                                name=c.name or "1C Connector",
-                                crm_type="1c_odata",
-                                auth_type="basic",
-                                config=creds,
-                                connection_id=c.id,
-                            )
+                from api.db.services.connector_service import ConnectorService
+                for source in ConnectorService.query(tenant_id=tenant_id):
+                    if source.source in ("1c", "1c_odata"):
+                        candidate = CRMConnectionService._mirror_connector_to_connection(source, tenant_id)
+                        if candidate and candidate.status == "active":
+                            conn = candidate
                             break
-                except Exception:
-                    pass
 
         if not conn:
             raise ValueError("No active 1C:Enterprise connection found for tenant.")
+        if conn.crm_type not in ("1c", "1c_odata"):
+            raise ValueError("The selected connection is not a 1C inventory source.")
         if conn.status != "active":
             raise ValueError(f"1C:Enterprise connection '{conn.id}' is inactive (status={conn.status}).")
 

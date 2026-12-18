@@ -52,14 +52,7 @@ const AvailableSourceCard = ({
       </span>
 
       <header className="flex items-center gap-2" style={{ gridArea: 'title' }}>
-        <h3 className="text-base text-text-primary flex items-center gap-1.5 flex-wrap">
-          <span>{name}</span>
-          {isCrm && (
-            <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
-              CRM(demo)
-            </span>
-          )}
-        </h3>
+        <h3 className="text-base text-text-primary">{name}</h3>
 
         <Button
           size="auto"
@@ -141,19 +134,12 @@ const DataSource = () => {
         </section>
 
         {/* ========================================================= */}
-        {/* CRM (DEMO) DATA SOURCES SECTION */}
+        {/* CRM DATA SOURCES SECTION */}
         {/* ========================================================= */}
         <section className="mt-8 pt-6 border-t border-border-button">
           <header className="flex flex-row items-center justify-between space-y-0 p-0 pb-4">
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-2xl font-medium text-text-primary">
-                  CRM(demo)
-                </h2>
-                <span className="text-xs uppercase font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                  Demo rejim
-                </span>
-              </div>
+              <h2 className="text-2xl font-medium text-text-primary">CRM</h2>
               <div className="text-sm text-text-secondary font-normal mt-1.5">
                 amoCRM, Bitrix24, 1С, HubSpot va Kommo tizimlari bilan real vaqtda sinxronizatsiya, lid yaratish va qoldiqlar tekshiruvi.
               </div>

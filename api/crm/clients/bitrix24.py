@@ -21,7 +21,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
-from api.crm.base import CRMProviderBase
+from api.crm.base import CRMProviderBase, CRMWriteUnconfirmed
 from api.crm.transport import CRMTransport, SSRFSecurityException, validate_crm_url_and_resolve
 from api.crm.clients.amocrm import mask_phone_dynamic, mask_sensitive_payload
 
@@ -211,6 +211,8 @@ class Bitrix24Client(CRMProviderBase):
         crm_type = config.get("crm_type", "bitrix24")
         webhook_url = config.get("webhook_url") or config.get("base_url")
 
+        if not webhook_url and str(config.get("access_token", "")).startswith("https://"):
+            webhook_url = config["access_token"]
         if not webhook_url:
             portal_url = (config.get("portal_url") or config.get("domain") or "").strip().rstrip("/")
             if portal_url and not portal_url.startswith("http"):
@@ -261,6 +263,7 @@ class Bitrix24Client(CRMProviderBase):
         headers = {"Content-Type": "application/json"}
         req_body = payload or {}
 
+        creating = method_name == "crm.lead.add"
         for attempt in range(max_retries + 1):
             acquire_b24_rate_limit(portal_host, max_rate=2)
 
@@ -276,6 +279,8 @@ class Bitrix24Client(CRMProviderBase):
                 logger.error("SSRF violation on Bitrix24 endpoint %s: %s", redacted_url, e)
                 raise Bitrix24DomainError(f"SSRF violation: {e}") from e
             except Exception as e:
+                if creating:
+                    raise CRMWriteUnconfirmed("Bitrix24 creation interrupted") from e
                 redacted_msg = redact_bitrix24_webhook_url(str(e))
                 logger.error("Network error calling Bitrix24 endpoint %s: %s", redacted_url, redacted_msg)
                 if attempt == max_retries:
@@ -287,8 +292,12 @@ class Bitrix24Client(CRMProviderBase):
             if resp.status_code == 200:
                 try:
                     data = resp.json()
+                    if not isinstance(data, dict):
+                        raise ValueError("Invalid response")
                 except Exception as e:
-                    raise Bitrix24Error(f"Invalid JSON response from Bitrix24: {e}")
+                    if creating:
+                        raise CRMWriteUnconfirmed("Missing Bitrix24 confirmation") from e
+                    raise Bitrix24Error("Invalid JSON response from Bitrix24") from e
 
                 if "error" in data:
                     err_code = str(data.get("error")).upper()
@@ -309,6 +318,8 @@ class Bitrix24Client(CRMProviderBase):
 
                 return data
 
+            if creating and (resp.status_code >= 500 or resp.status_code == 408):
+                raise CRMWriteUnconfirmed("Bitrix24 creation status unknown")
             # Handle HTTP 503 / 429
             if resp.status_code in (429, 503) or resp.status_code >= 500:
                 if attempt < max_retries:
@@ -391,6 +402,8 @@ class Bitrix24Client(CRMProviderBase):
         )
 
         lead_id = resp.get("result")
+        if not str(lead_id).isdigit() or int(lead_id) <= 0:
+            raise CRMWriteUnconfirmed("Invalid Bitrix24 lead ID")
         return {
             "crm_type": connection_config.get("crm_type", "bitrix24"),
             "lead_id": str(lead_id),
@@ -419,7 +432,7 @@ class Bitrix24Client(CRMProviderBase):
         limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """Query live Bitrix24 CRM entities (deals, leads, contacts, companies, products)."""
-        entity_clean = entity.lower().strip().rstrip("s")
+        entity_clean = "company" if entity.lower().strip() == "companies" else entity.lower().strip().rstrip("s")
         if entity_clean in ("deal", "order"):
             method = "crm.deal.list"
             select_fields = ["ID", "TITLE", "STAGE_ID", "OPPORTUNITY", "CURRENCY_ID", "DATE_MODIFY", "ASSIGNED_BY_ID", "COMMENTS"]
@@ -449,9 +462,9 @@ class Bitrix24Client(CRMProviderBase):
                     elif "lead" in method:
                         b24_filter["STATUS_ID"] = v
                 elif k_upper in ("MIN_PRICE", "MIN_OPPORTUNITY", "PRICE_GTE"):
-                    b24_filter[">=OPPORTUNITY"] = v
+                    b24_filter[">=PRICE" if entity_clean == "product" else ">=OPPORTUNITY"] = v
                 elif k_upper in ("MAX_PRICE", "MAX_OPPORTUNITY", "PRICE_LTE"):
-                    b24_filter["<=OPPORTUNITY"] = v
+                    b24_filter["<=PRICE" if entity_clean == "product" else "<=OPPORTUNITY"] = v
                 else:
                     b24_filter[k] = v
 
@@ -474,7 +487,7 @@ class Bitrix24Client(CRMProviderBase):
         payload = {
             "filter": b24_filter,
             "select": select_fields,
-            "order": {"DATE_MODIFY": "DESC"},
+            "order": {"ID" if entity_clean == "product" else "DATE_MODIFY": "DESC"},
         }
         logger.info("Executing Bitrix24 query_records method=%s filter=%s", method, mask_sensitive_payload(b24_filter))
         resp = self._execute_api_call(connection_config, method, payload=payload)
@@ -510,7 +523,7 @@ class Bitrix24Client(CRMProviderBase):
                 "title": title,
                 "status": item.get("STAGE_ID") or item.get("STATUS_ID", ""),
                 "price": item.get("OPPORTUNITY") or item.get("PRICE", 0),
-                "currency": item.get("CURRENCY_ID", "USD"),
+                "currency": item.get("CURRENCY_ID") or connection_config.get("currency", ""),
                 "phone": phone_val,
                 "email": email_val,
                 "updated_at": item.get("DATE_MODIFY", ""),

@@ -142,7 +142,7 @@ class AmoCRMConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             raise ConnectorValidationError(f"amoCRM network error on {endpoint_path}: {e}") from e
 
         if resp.status_code == 204:
-            return {}
+            return {"_embedded": {endpoint_path.rsplit("/", 1)[-1]: []}}
         if resp.status_code == 401:
             raise ConnectorMissingCredentialError("amoCRM access token is invalid or expired (HTTP 401)")
         if resp.status_code == 403:
@@ -212,17 +212,17 @@ class AmoCRMConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                 params["filter[updated_at][to]"] = int(end_ts)
 
             res = self._call_api(endpoint, params=params)
-            if not res or "_embedded" not in res:
-                break
-            records = res["_embedded"].get(entity, [])
-            if not isinstance(records, list) or not records:
+            records = (res.get("_embedded") or {}).get(entity)
+            if not isinstance(records, list):
+                raise ConnectorValidationError("Invalid CRM page")
+            if not records:
                 break
 
             for rec in records:
                 yield rec
 
             # amoCRM provides links.next or we stop if records < limit
-            if len(records) < self.batch_size:
+            if not (res.get("_links") or {}).get("next") and len(records) < self.batch_size:
                 break
             page += 1
 
@@ -239,8 +239,8 @@ class AmoCRMConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             try:
                 for item in self._fetch_entity_records(entity, start_ts, end_ts):
                     item_id = str(item.get("id") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     name = item.get("name") or f"{entity} #{item_id}"
                     updated_ts = item.get("updated_at") or item.get("created_at") or 0
                     try:
@@ -271,8 +271,11 @@ class AmoCRMConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.error("Error fetching amoCRM entity %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch
@@ -303,14 +306,17 @@ class AmoCRMConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             try:
                 for item in self._fetch_entity_records(entity):
                     item_id = str(item.get("id") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     batch.append(SlimDocument(id=f"{prefix}:{domain_tag}:{entity}:{item_id}"))
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.warning("Error fetching amoCRM slim IDs for %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch

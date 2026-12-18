@@ -17,6 +17,34 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 
+class CRMWriteUnconfirmed(RuntimeError):
+    """The provider may already have accepted this non-idempotent creation."""
+
+
+def post_creation(transport, url, **kwargs):
+    """Send once. An ambiguous result requires reconciliation before another attempt."""
+    try:
+        response = transport.post(url, **kwargs)
+    except Exception as exc:
+        raise CRMWriteUnconfirmed("Creation interrupted") from exc
+    if response.status_code >= 500 or response.status_code == 408:
+        raise CRMWriteUnconfirmed("Creation status unknown")
+    return response
+
+
+def creation_id(response, collection=None):
+    try:
+        data = response.json()
+        if collection:
+            data = data["_embedded"][collection][0]
+        record_id = data["id"]
+        if not record_id or isinstance(record_id, (bool, list, dict)) or not str(record_id).strip():
+            raise ValueError("Missing ID")
+        return record_id
+    except Exception as exc:
+        raise CRMWriteUnconfirmed("Missing creation confirmation") from exc
+
+
 class CRMProviderBase(ABC):
     """Abstract interface for all CRM and ERP system adapters."""
 
@@ -27,7 +55,8 @@ class CRMProviderBase(ABC):
             return True
         for key in ("management_enabled", "enable_management", "allow_write", "allow_crm_actions"):
             if key in connection_config:
-                return bool(connection_config[key])
+                value = connection_config[key]
+                return value is True or str(value).strip().lower() in {"1", "true", "yes", "on"}
         return True
 
     @classmethod

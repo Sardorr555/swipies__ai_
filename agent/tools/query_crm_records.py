@@ -18,6 +18,9 @@ import logging
 import os
 import re
 import time
+import math
+from copy import deepcopy
+from threading import Lock
 from abc import ABC
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,7 +35,8 @@ from api.crm.base import CRMProviderRegistry
 logger = logging.getLogger("QueryCRMRecords")
 
 # Lightweight short-term query cache to avoid hitting external CRM rate limits
-_QUERY_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_QUERY_CACHE: Dict[tuple, Tuple[float, List[Dict[str, Any]]]] = {}
+_CACHE_LOCK = Lock()
 _CACHE_TTL_SECONDS = 10.0
 
 
@@ -67,6 +71,7 @@ def parse_sql_crm_query(sql: str) -> Dict[str, Any]:
             "lead": "lead",
             "contact": "contact",
             "company": "company",
+            "companie": "company",
             "product": "product",
             "order": "order",
             "сделк": "deal",
@@ -132,6 +137,7 @@ def parse_sql_crm_query(sql: str) -> Dict[str, Any]:
     if min_price_match:
         try:
             parsed["min_price"] = float(min_price_match.group(1))
+            parsed["strict_min"] = ">=" not in min_price_match.group(0)
         except Exception:
             pass
 
@@ -139,6 +145,7 @@ def parse_sql_crm_query(sql: str) -> Dict[str, Any]:
     if max_price_match:
         try:
             parsed["max_price"] = float(max_price_match.group(1))
+            parsed["strict_max"] = "<=" not in max_price_match.group(0)
         except Exception:
             pass
 
@@ -302,11 +309,7 @@ class QueryCRMRecords(ToolBase, ABC):
         if not tenant_id:
             raise ValueError("Canvas context missing tenant_id: cannot resolve CRM connection.")
 
-        conn_id = (
-            kwargs.get("connection_id")
-            or getattr(self._param, "connection_id", "")
-            or None
-        )
+        conn_id = getattr(self._param, "connection_id", "") or kwargs.get("connection_id") or None
         ok, connection = CRMConnectionService.resolve_active_connection(tenant_id, conn_id)
         if not ok or not connection:
             err_msg = f"No active CRM connection found for tenant '{tenant_id}'."
@@ -316,110 +319,103 @@ class QueryCRMRecords(ToolBase, ABC):
 
         decrypted_config = CRMConnectionService.get_decrypted_config(connection)
         crm_type = connection.crm_type
-        logger.info(
-            "QueryCRMRecords invoking provider: crm_type=%s, entity=%s, query='%s', status='%s', wh='%s', pt='%s', limit=%d",
-            crm_type, entity, query, status, warehouse, price_type, limit
-        )
-
-        # 5. Check in-memory short-term cache
-        cache_key = f"{tenant_id}:{connection.id}:{entity}:{query}:{status}:{warehouse}:{price_type}:{limit}"
-        now = time.time()
-        if cache_key in _QUERY_CACHE:
-            ts, cached_records = _QUERY_CACHE[cache_key]
-            if now - ts < _CACHE_TTL_SECONDS:
-                logger.debug("Serving CRM query from short-term cache: key=%s", cache_key)
-                records = cached_records
-            else:
-                records = None
+        decrypted_config.update(id=connection.id, connection_id=connection.id, tenant_id=tenant_id,
+                                crm_type=crm_type, token_version=connection.token_version)
+        filters = {k: v for k, v in {"status": status, "warehouse": warehouse, "price_type": price_type}.items() if v}
+        low, high = parsed_sql.get("min_price"), parsed_sql.get("max_price")
+        for key, value in (("min_price", low), ("max_price", high)):
+            if value is not None:
+                filters[key] = value
+        order_col = parsed_sql.get("order_by")
+        aggregate = parsed_sql.get("aggregate")
+        # Provider APIs return a bounded page. Never present a page total as a global result.
+        page_limit = 50 if aggregate or order_col or low is not None or high is not None else limit
+        cache_key = (tenant_id, connection.id, connection.token_version, crm_type, str(entity),
+                     str(query), json.dumps(filters, sort_keys=True, default=str), page_limit)
+        now = time.monotonic()
+        with _CACHE_LOCK:
+            for key in [key for key, (ts, _) in _QUERY_CACHE.items() if now - ts >= _CACHE_TTL_SECONDS]:
+                _QUERY_CACHE.pop(key, None)
+            item = _QUERY_CACHE.get(cache_key)
+        if item is not None:
+            records = deepcopy(item[1])
         else:
-            records = None
-
-        if records is None:
             provider = CRMProviderRegistry.get(crm_type)
-            filters: Dict[str, Any] = {}
-            if status:
-                filters["status"] = status
-            if warehouse:
-                filters["warehouse"] = warehouse
-            if price_type:
-                filters["price_type"] = price_type
-            if parsed_sql.get("min_price") is not None:
-                filters["min_price"] = parsed_sql["min_price"]
-            if parsed_sql.get("max_price") is not None:
-                filters["max_price"] = parsed_sql["max_price"]
-
             records = provider.query_records(
-                connection_config=decrypted_config,
-                entity=str(entity),
-                query=str(query or ""),
-                filters=filters,
-                limit=limit,
+                connection_config=decrypted_config, entity=str(entity), query=str(query or ""),
+                filters=filters, limit=page_limit,
             )
-            # Store in cache
-            _QUERY_CACHE[cache_key] = (now, records)
+            if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+                raise ValueError("Invalid CRM query result")
+            records = [{k: v for k, v in row.items() if k != "raw"} for row in records]
+            with _CACHE_LOCK:
+                if len(_QUERY_CACHE) >= 256:
+                    _QUERY_CACHE.pop(next(iter(_QUERY_CACHE)))
+                _QUERY_CACHE[cache_key] = (time.monotonic(), deepcopy(records))
 
+        truncated = len(records) >= page_limit and page_limit == 50
+        warning = "\n\nResults are limited to the first 50 provider records." if truncated else ""
+
+        def numeric(value):
+            try:
+                number = float(value)
+                return number if math.isfinite(number) else None
+            except (ValueError, OverflowError, TypeError):
+                return None
+
+        def within_bounds(row):
+            price = numeric(row.get("price"))
+            return (price is not None
+                    and (low is None or price > low or (not parsed_sql.get("strict_min") and price == low))
+                    and (high is None or price < high or (not parsed_sql.get("strict_max") and price == high)))
+
+        if low is not None or high is not None:
+            records = [row for row in records if within_bounds(row)]
+        if order_col:
+            reverse = parsed_sql.get("order_direction") == "desc"
+            def sort_key(row):
+                value = row.get(order_col)
+                number = numeric(value)
+                return (0, number) if number is not None else (1, str(value).casefold())
+            present = [r for r in records if r.get(order_col) not in (None, "")]
+            missing = [r for r in records if r.get(order_col) in (None, "")]
+            records = sorted(present, key=sort_key, reverse=reverse) + missing
+
+        if aggregate:
+            column = parsed_sql.get("aggregate_column", "*")
+            if aggregate == "count":
+                count = sum(column == "*" or r.get(column) is not None for r in records)
+                rows = [{"count": count}]
+            else:
+                if column not in {"amount", "price", "opportunity"}:
+                    raise ValueError("Only price aggregates are supported")
+                groups = {}
+                for row in records:
+                    price = numeric(row.get("price"))
+                    if price is not None:
+                        groups.setdefault(str(row.get("currency") or "unknown"), []).append(price)
+                rows = []
+                for currency, prices in groups.items():
+                    value = {"sum": math.fsum, "min": min, "max": max,
+                             "avg": lambda p: math.fsum(p) / len(p)}[aggregate](prices)
+                    rows.append({aggregate: round(value, 2), "currency": currency})
+            if rows:
+                self.set_output("json", rows)
+                tables = []
+                for row in rows:
+                    label = "Count" if aggregate == "count" else f"{aggregate.upper()} ({row['currency']})"
+                    tables.append(pd.DataFrame([{label: row[aggregate]}]).to_markdown(index=False))
+                self.set_output("formalized_content", "\n\n".join(tables) + warning)
+                return self.output("formalized_content")
+
+        records = records[:limit]
         if not records:
-            empty_msg = f"No {entity} records found in {crm_type} matching query '{query}'."
             self.set_output("json", [])
-            self.set_output("formalized_content", empty_msg)
+            self.set_output("formalized_content", f"No {entity} records found in {crm_type}." + warning)
             return self.output("formalized_content")
 
-        # 6. Apply in-memory sorting if requested by SQL ORDER BY
-        order_col = parsed_sql.get("order_by")
-        if order_col:
-            reverse = parsed_sql.get("order_direction", "desc") == "desc"
-            try:
-                records = sorted(
-                    records,
-                    key=lambda r: (r.get(order_col) is None, r.get(order_col) or 0),
-                    reverse=reverse,
-                )
-            except Exception:
-                pass
-
-        # 7. Handle SQL Aggregate queries (COUNT, SUM, AVG, MIN, MAX)
-        aggregate = parsed_sql.get("aggregate")
-        if aggregate:
-            if aggregate == "count":
-                count_val = len(records)
-                agg_df = pd.DataFrame([{"Count": count_val}])
-                agg_markdown = agg_df.to_markdown(index=False)
-                self.set_output("json", [{"count": count_val}])
-                self.set_output("formalized_content", agg_markdown)
-                return self.output("formalized_content")
-
-            elif aggregate in ("sum", "avg", "min", "max"):
-                prices = []
-                currency = "RUB"
-                for r in records:
-                    p = r.get("price")
-                    if p is not None:
-                        try:
-                            prices.append(float(p))
-                            if r.get("currency"):
-                                currency = r["currency"]
-                        except (ValueError, TypeError):
-                            pass
-                if not prices:
-                    res_val = 0.0
-                elif aggregate == "sum":
-                    res_val = sum(prices)
-                elif aggregate == "avg":
-                    res_val = sum(prices) / len(prices)
-                elif aggregate == "min":
-                    res_val = min(prices)
-                elif aggregate == "max":
-                    res_val = max(prices)
-
-                agg_col_name = f"{aggregate.upper()} ({currency})"
-                agg_df = pd.DataFrame([{agg_col_name: round(res_val, 2)}])
-                agg_markdown = agg_df.to_markdown(index=False)
-                self.set_output("json", [{aggregate: res_val, "currency": currency}])
-                self.set_output("formalized_content", agg_markdown)
-                return self.output("formalized_content")
-
         # 8. Format Markdown output and structured JSON with column projections
-        display_columns = ["id", "title", "status", "price", "phone", "email", "updated_at"]
+        display_columns = ["id", "title", "status", "price", "currency", "phone", "email", "updated_at"]
         req_columns = parsed_sql.get("columns", [])
         if req_columns:
             selected_display_cols = [c for c in req_columns if c in display_columns]
@@ -449,8 +445,8 @@ class QueryCRMRecords(ToolBase, ABC):
             df = df[cols_to_keep]
 
         formalized_markdown = df.to_markdown(index=False)
-        self.set_output("json", records)
-        self.set_output("formalized_content", formalized_markdown)
+        self.set_output("json", clean_rows if req_columns else records)
+        self.set_output("formalized_content", formalized_markdown + warning)
         return self.output("formalized_content")
 
     def thoughts(self) -> str:

@@ -54,6 +54,7 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
     ) -> None:
         self.domain = (domain or "").strip().lower()
         self.webhook_url = (webhook_url or "").strip()
+        self.user_id = "1"
         if isinstance(entities, str):
             self.entities = [e.strip().lower() for e in entities.split(",") if e.strip()]
         elif isinstance(entities, list):
@@ -87,6 +88,7 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
         webhook = credentials.get("webhook_url") or credentials.get("access_token") or ""
         if webhook:
             self.webhook_url = webhook.strip()
+        self.user_id = str(credentials.get("user_id") or "1").strip()
         domain = credentials.get("domain") or ""
         if domain:
             self.domain = domain.strip().lower()
@@ -102,6 +104,16 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
             if not self.domain:
                 raise ConnectorMissingCredentialError("Bitrix24: Missing domain or webhook URL")
             raise ConnectorMissingCredentialError("Bitrix24: Missing webhook URL")
+        if "://" not in url:
+            if not self.domain:
+                raise ConnectorMissingCredentialError("Bitrix24 portal required for webhook key")
+            portal = self.domain.rstrip("/")
+            if "://" not in portal:
+                portal = "https://" + portal
+            path = url.strip("/").removeprefix("rest/")
+            if "/" not in path:
+                path = f"{self.user_id}/{path}"
+            url = f"{portal}/rest/{path}"
         return url.rstrip("/")
 
     def _call_api(self, method: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -139,7 +151,7 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
             raise ConnectorMissingCredentialError("Bitrix24 webhook URL is required")
         try:
             validate_crm_url_and_resolve(
-                self.webhook_url,
+                self._get_base_url(),
                 allowed_schemes=frozenset({"https"}),
                 private_cidr_env="RAGFLOW_CRM_PRIVATE_ALLOWLIST_CIDR",
             )
@@ -209,15 +221,20 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
                 payload["select"] = select_fields
 
             res = self._call_api(method, payload)
-            records = res.get("result", [])
-            if not isinstance(records, list) or not records:
+            records = res.get("result")
+            if not isinstance(records, list):
+                raise ConnectorValidationError("Invalid CRM page")
+            if not records:
                 break
 
             for rec in records:
                 yield rec
 
             if "next" in res and res["next"]:
-                start_cursor = int(res["next"])
+                next_cursor = int(res["next"])
+                if next_cursor <= start_cursor:
+                    raise ConnectorValidationError("Bitrix24 cursor did not advance")
+                start_cursor = next_cursor
             else:
                 break
 
@@ -233,8 +250,8 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
             try:
                 for item in self._fetch_entity_records(entity, start_ts, end_ts):
                     item_id = str(item.get("ID") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     title = item.get("TITLE") or item.get("NAME") or f"{entity} #{item_id}"
                     updated_at = self._parse_datetime(item.get("DATE_MODIFY") or item.get("DATE_CREATE") or item.get("TIMESTAMP_X"))
                     text = self._format_item_text(entity, item)
@@ -260,8 +277,11 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.error("Error fetching Bitrix24 entity %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch
@@ -291,14 +311,17 @@ class Bitrix24Connector(LoadConnector, PollConnector, SlimConnectorWithPermSync)
             try:
                 for item in self._fetch_entity_records(entity, select_fields=["ID"]):
                     item_id = str(item.get("ID") or "")
-                    if not item_id:
-                        continue
+                    if not item_id.strip():
+                        raise ConnectorValidationError("CRM record has no ID")
                     batch.append(SlimDocument(id=f"bitrix24:{domain_tag}:{entity}:{item_id}"))
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-            except Exception as e:
-                logger.warning("Error fetching Bitrix24 slim IDs for %s: %s", entity, e)
+            except Exception as exc:
+                # A partial listing must never be used to delete knowledge-base documents.
+                raise ConnectorValidationError(
+                    f"Incomplete CRM sync for {entity} ({type(exc).__name__})"
+                ) from None
 
         if batch:
             yield batch
