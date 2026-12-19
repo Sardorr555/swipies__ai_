@@ -15,6 +15,7 @@
 #
 import asyncio
 import os
+os.environ["RAGFLOW_SECRET_KEY"] = "test-only-provider-key-persistence-secret-42"
 import sys
 import types
 import unittest
@@ -79,6 +80,10 @@ from api.db.db_models import (
     DataBaseModel,
     AIProvider,
     AIModel,
+    AIAuditLog,
+    TenantModelProvider,
+    TenantModelInstance,
+    TenantModel,
     SubscriptionPlan,
     SubscriptionAIPolicy,
     UserTokenLimit,
@@ -90,6 +95,7 @@ from api.db.db_models import (
 from api.db.services.ai_policy_service import AIPolicyManager
 from common.ai_gateway.gateway import ai_gateway
 from common.ai_gateway.credential_resolver import CredentialResolver
+from api.utils.key_crypto import decrypt_api_key
 from common.ai_gateway.types import (
     ProviderType,
     GatewayChatRequest,
@@ -123,6 +129,10 @@ class TestProviderWipeCascadeAndReactivation(unittest.IsolatedAsyncioTestCase):
         cls.models = [
             AIProvider,
             AIModel,
+            AIAuditLog,
+            TenantModelProvider,
+            TenantModelInstance,
+            TenantModel,
             SubscriptionPlan,
             SubscriptionAIPolicy,
             UserTokenLimit,
@@ -200,6 +210,10 @@ class TestProviderWipeCascadeAndReactivation(unittest.IsolatedAsyncioTestCase):
             is_custom=False,
             extra={"allowed_plans": ["pro", "plus", "free"]},
         )
+
+        for model_id in ("test_provider/model-alpha", "test_provider/model-beta"):
+            SubscriptionAIPolicy.create(id="pro_"+model_id.replace("/", "_"), plan_id="pro",
+                model_id=model_id, model_token_limit=10000000, enabled=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -304,7 +318,8 @@ class TestProviderWipeCascadeAndReactivation(unittest.IsolatedAsyncioTestCase):
         # Verify AIProvider in DB
         prov_reactivated = AIProvider.get(AIProvider.provider_name == "test_provider")
         self.assertEqual(prov_reactivated.status, "verified")
-        self.assertEqual(prov_reactivated.api_key, "sk-new-reactivated-key-99999")
+        self.assertEqual(decrypt_api_key(prov_reactivated.api_key), "sk-new-reactivated-key-99999")
+        self.assertTrue(prov_reactivated.api_key.startswith("enc:v2:"))
 
         # Verify AIModel Auto-Reactivation
         models_reactivated = list(AIModel.select().where(AIModel.provider == "test_provider"))

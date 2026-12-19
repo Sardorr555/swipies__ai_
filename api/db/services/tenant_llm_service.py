@@ -38,6 +38,10 @@ class TenantLLMService(CommonService):
         if not raw_api_key:
             return raw_api_key, None, None
 
+        from api.utils.key_crypto import decrypt_api_key
+        raw_api_key = decrypt_api_key(raw_api_key)
+        if raw_api_key.startswith(("enc:v1:", "enc:v2:")):
+            raise ValueError("Stored model key cannot be decrypted")
         try:
             parsed = json.loads(raw_api_key)
         except Exception:
@@ -48,7 +52,10 @@ class TenantLLMService(CommonService):
 
         is_tools = bool(parsed["is_tools"]) if "is_tools" in parsed else None
         if set(parsed.keys()) <= {"api_key", "is_tools"}:
-            return parsed.get("api_key", ""), is_tools, None
+            key = decrypt_api_key(parsed.get("api_key", ""))
+            if key.startswith(("enc:v1:", "enc:v2:")):
+                raise ValueError("Stored model key cannot be decrypted")
+            return key, is_tools, None
 
         return parsed.get("api_key", raw_api_key), is_tools, raw_api_key
 
@@ -176,7 +183,7 @@ class TenantLLMService(CommonService):
 
                 # Direct AIProvider check
                 if fid:
-                    for cand in AIProvider.select().where(AIProvider.is_global == True, AIProvider.status == "active"):
+                    for cand in AIProvider.select().where(AIProvider.is_global == True, AIProvider.status.in_(["active", "verified"])):
                         if cand.provider_name.lower() == fid.lower() and cand.api_key:
                             syn_tenant_llm = TenantLLM(
                                 tenant_id=tenant_id,

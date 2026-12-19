@@ -225,22 +225,20 @@ class AIPolicyManager:
                     )
 
             # Clean up dummy models that have no API key and no provider key
-            active_provider_names = {
+            registered_provider_names = {
                 p.provider_name.lower()
-                for p in AIProvider.select().where(
-                    AIProvider.is_global == True,
-                    AIProvider.api_key.is_null(False),
-                    AIProvider.api_key != ""
-                )
+                for p in AIProvider.select().where(AIProvider.is_global == True)
             }
             dummy_models = AIModel.select().where(
                 AIModel.is_global == True,
                 (AIModel.api_key.is_null(True) | (AIModel.api_key == "")),
             )
             for dm in dummy_models:
-                if (dm.provider or "").lower() not in active_provider_names:
+                if (dm.provider or "").lower() not in registered_provider_names:
                     dm.delete_instance()
 
+            from api.db.services.ai_provider_service import AIProviderService
+            AIProviderService.restore_global_credentials()
             logger.info("Successfully initialized Global Instance AI infrastructure.")
         except Exception as e:
             logger.exception("AIPolicyManager.init_default_data failed: %s", e)

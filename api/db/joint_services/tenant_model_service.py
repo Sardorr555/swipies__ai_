@@ -63,28 +63,8 @@ def _lookup_factory_llm_info(provider_name: str, pure_model_name: str, extra_fie
 
 
 def _decode_api_key_config(raw_api_key: str) -> tuple[str, bool | None, str | None]:
-    if not raw_api_key:
-        return raw_api_key, None, None
-
-    try:
-        from api.utils.key_crypto import decrypt_api_key
-        decrypted = decrypt_api_key(raw_api_key)
-    except Exception:
-        decrypted = raw_api_key
-
-    try:
-        parsed = json.loads(decrypted)
-    except Exception:
-        return decrypted, None, None
-
-    if not isinstance(parsed, dict):
-        return decrypted, None, None
-
-    is_tools = bool(parsed["is_tools"]) if "is_tools" in parsed else None
-    if set(parsed.keys()) <= {"api_key", "is_tools"}:
-        return parsed.get("api_key", ""), is_tools, None
-
-    return parsed.get("api_key", decrypted), is_tools, decrypted
+    from api.db.services.tenant_llm_service import TenantLLMService
+    return TenantLLMService._decode_api_key_config(raw_api_key)
 
 
 def get_first_provider_model_name(tenant_id: str, provider_name: str, model_type: str | enum.Enum) -> str | None:
@@ -291,6 +271,20 @@ def split_model_name(model_name: str):
     return pure_model_name, instance_name, provider_name
 
 
+def _platform_model_credentials(provider_obj, instance_obj, model_name, api_key, api_base):
+    """Resolve a model-level key only for platform-owned default instances."""
+    if instance_obj.instance_name != "default" or provider_obj.tenant_id != TenantModelProviderService._get_admin_tenant_id():
+        return api_key, api_base
+    from api.db.db_models import AIModel
+    from api.db.services.ai_provider_service import AIProviderService
+    from peewee import fn
+    row = AIModel.get_or_none(AIModel.is_global == True, AIModel.model_name == model_name,
+        fn.LOWER(AIModel.provider) == provider_obj.provider_name.lower())
+    if row and row.api_key:
+        return AIProviderService.readable_key(row.api_key), row.base_url or api_base
+    return api_key, api_base
+
+
 def _resolve_instance_for_model(provider_obj, instance_name: str, model_name: str):
     instance_obj = TenantModelInstanceService.get_by_provider_id_and_instance_name(provider_obj.id, instance_name)
     if instance_obj:
@@ -357,6 +351,13 @@ def get_model_config_from_provider_instance(tenant_id, model_type: str | enum.En
                     model_obj = TenantModelService.get_by_provider_id_and_instance_id_and_model_type_and_model_name(provider_obj.id, instance_obj.id, model_type_val, pure_model_name)
                     api_key, is_tool, api_key_payload = _decode_api_key_config(instance_obj.api_key)
                     extra_fields = json.loads(instance_obj.extra) if instance_obj.extra else {}
+                    if model_obj:
+                        resolved_key, resolved_base = _platform_model_credentials(
+                            provider_obj, instance_obj, pure_model_name, api_key, extra_fields.get("base_url", ""))
+                        if resolved_key != api_key:
+                            api_key_payload = None
+                        api_key = resolved_key
+                        extra_fields["base_url"] = resolved_base
 
                     if model_obj:
                         if model_obj.status == ActiveStatusEnum.INACTIVE.value:
@@ -452,7 +453,7 @@ def get_model_config_from_provider_instance(tenant_id, model_type: str | enum.En
         if provider_name:
             for cand in AIProvider.select().where(
                 AIProvider.is_global == True,
-                (AIProvider.status.in_(["active", "verified"]) | (AIProvider.api_key.is_null(False) & (AIProvider.api_key != "")))
+                AIProvider.status.in_(["active", "verified"])
             ):
                 if cand.provider_name.lower() == provider_name.lower():
                     aip = cand
@@ -606,6 +607,12 @@ def get_model_config_by_id(tenant_id: str, model_type: str | enum.Enum, model_id
     api_key, is_tool, api_key_payload = _decode_api_key_config(instance_obj.api_key)
     extra_fields = json.loads(instance_obj.extra) if instance_obj.extra else {}
     model_extra = json.loads(model_obj.extra) if model_obj.extra else {}
+    resolved_key, resolved_base = _platform_model_credentials(
+        provider_obj, instance_obj, model_obj.model_name, api_key, extra_fields.get("base_url", ""))
+    if resolved_key != api_key:
+        api_key_payload = None
+    api_key = resolved_key
+    extra_fields["base_url"] = resolved_base
 
     model_config = {
         "llm_factory": provider_obj.provider_name,
@@ -754,7 +761,7 @@ def get_api_key(tenant_id: str, model_name: str):
     try:
         from api.db.db_models import AIModel, AIProvider
         if provider_name:
-            for p in AIProvider.select().where(AIProvider.is_global == True, AIProvider.status == "active"):
+            for p in AIProvider.select().where(AIProvider.is_global == True, AIProvider.status.in_(["active", "verified"])):
                 if p.provider_name.lower() == provider_name.lower() and p.api_key:
                     return p.api_key
         aim = AIModel.get_or_none(AIModel.id == model_name) or AIModel.get_or_none(AIModel.model_name == pure_model_name)

@@ -61,7 +61,8 @@ class AIGateway:
 
     def __init__(self):
         self._registry: Dict[ProviderType, Type[AIProvider]] = {}
-        self._instances: Dict[str, AIProvider] = {}
+        self._instances: Dict[tuple[str, str, str], AIProvider] = {}
+        self._credential_versions = {}
         self._register_default_providers()
 
     def _register_default_providers(self) -> None:
@@ -165,11 +166,14 @@ class AIGateway:
         api_key, base_url = CredentialResolver.resolve(p_enum, tenant_id=tenant_id, model=model)
         
         # Instance cache key based on provider and tenant
-        cache_key = f"{p_enum.value}:{tenant_id or 'system'}"
+        cache_key = (p_enum.value, tenant_id or "system", model or "")
 
-        if cache_key not in self._instances:
+        import hashlib
+        version = (hashlib.sha256((api_key or "").encode()).digest(), base_url)
+        if cache_key not in self._instances or self._credential_versions.get(cache_key) != version:
             prov_cls = self._registry[p_enum]
             self._instances[cache_key] = prov_cls(api_key=api_key, base_url=base_url)
+            self._credential_versions[cache_key] = version
 
         return self._instances[cache_key]
 

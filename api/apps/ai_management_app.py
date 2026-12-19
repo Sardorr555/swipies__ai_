@@ -547,125 +547,97 @@ async def admin_save_model():
         if not model_name or not provider:
             return get_data_error_result(message="model_name and provider are required.")
 
+        from api.db.db_models import DB, TenantLLM, TenantModelProvider, TenantModelInstance, TenantModel
+        from api.db.services.tenant_model_provider_service import TenantModelProviderService
+        from api.utils.key_crypto import is_masked_value
+        from api.utils.model_utils import calculate_model_type
+
         model_id = req.get("id") or f"{provider.lower()}/{model_name}"
         raw_key = req.get("api_key", "")
-        existing = AIModel.get_or_none(AIModel.id == model_id)
+        with DB.atomic():
+            existing = AIModel.get_or_none(AIModel.id == model_id)
+            if existing and not existing.is_global:
+                return get_data_error_result(message="Cannot edit a tenant model as a global model.")
+            prov = AIProvider.get_or_none(AIProvider.is_global == True, fn.LOWER(AIProvider.provider_name) == provider.lower())
+            if prov:
+                provider = prov.provider_name
+            if raw_key and not is_masked_value(raw_key) and "..." not in raw_key:
+                enc_key = encrypt_api_key(AIProviderService.readable_key(raw_key))
+            else:
+                enc_key = (existing.api_key if existing else None) or (prov.api_key if prov else "") or ""
+            enabled = bool(req.get("enabled", existing.enabled if existing else True))
+            now = current_timestamp()
+            model_data = {
+                "id": model_id, "provider": provider, "model_name": model_name,
+                "model_type": model_type.upper(),
+                "base_url": req.get("base_url") or (existing.base_url if existing else "") or (prov.base_url if prov else ""),
+                "api_key": enc_key,
+                "input_token_price": float(req.get("input_token_price", existing.input_token_price if existing else 0.0) or 0.0),
+                "output_token_price": float(req.get("output_token_price", existing.output_token_price if existing else 0.0) or 0.0),
+                "max_tokens": int(req.get("max_tokens", existing.max_tokens if existing else 8192) or 8192),
+                "enabled": enabled, "is_global": True, "is_custom": False,
+                "global_instance_id": GLOBAL_INSTANCE_ID, "status": "active" if enabled else "disabled",
+                "update_time": now,
+            }
+            old_val = existing.to_dict() if existing else None
+            if existing:
+                AIModel.update(**model_data).where(AIModel.id == model_id).execute()
+            else:
+                AIModel.create(create_time=now, **model_data)
 
-        if raw_key and not raw_key.startswith("enc:v1:"):
-            enc_key = encrypt_api_key(raw_key)
-        elif raw_key:
-            enc_key = raw_key
-        elif existing:
-            enc_key = existing.api_key
-        else:
-            # Fallback to provider key if model key not explicitly given
-            prov = AIProviderService.get_raw_by_provider_name(provider)
-            enc_key = prov.api_key if prov else ""
+            allowed_plans = req.get("allowed_plans")
+            if isinstance(allowed_plans, list):
+                for plan_id in ("free", "plus", "pro"):
+                    allowed = plan_id in [p.lower() for p in allowed_plans]
+                    rows = SubscriptionAIPolicy.update(enabled=allowed).where(
+                        SubscriptionAIPolicy.plan_id == plan_id, SubscriptionAIPolicy.model_id == model_id).execute()
+                    if not rows and not SubscriptionAIPolicy.get_or_none(
+                        SubscriptionAIPolicy.plan_id == plan_id, SubscriptionAIPolicy.model_id == model_id):
+                        SubscriptionAIPolicy.create(id=get_uuid(), plan_id=plan_id, model_id=model_id,
+                            model_token_limit=0, enabled=allowed)
 
-        now = current_timestamp()
-        model_data = {
-            "id": model_id,
-            "provider": provider,
-            "model_name": model_name,
-            "model_type": model_type.upper(),
-            "base_url": req.get("base_url", ""),
-            "api_key": enc_key,
-            "input_token_price": float(req.get("input_token_price", 0.0) or 0.0),
-            "output_token_price": float(req.get("output_token_price", 0.0) or 0.0),
-            "max_tokens": int(req.get("max_tokens", 8192) or 8192),
-            "enabled": bool(req.get("enabled", True)),
-            "is_global": True,
-            "is_custom": False,
-            "global_instance_id": GLOBAL_INSTANCE_ID,
-            "status": "active" if req.get("enabled", True) else "disabled",
-            "update_time": now,
-        }
-
-        old_val = existing.to_dict() if existing else None
-        if existing:
-            AIModelService.filter_update([AIModelService.model.id == model_id], model_data)
-        else:
-            model_data["create_time"] = now
-            AIModelService.save(**model_data)
-
-        # Update subscription plan mappings if provided
-        allowed_plans = req.get("allowed_plans")
-        if isinstance(allowed_plans, list):
-            for plan_id in ["free", "plus", "pro"]:
-                pol_id = f"{plan_id}_{model_id}"
-                is_enabled = plan_id in [p.lower() for p in allowed_plans]
-                matching = SubscriptionAIPolicy.select().where(SubscriptionAIPolicy.plan_id == plan_id, SubscriptionAIPolicy.model_id == model_id)
-                if matching.exists():
-                    SubscriptionAIPolicy.update(enabled=is_enabled).where(SubscriptionAIPolicy.plan_id == plan_id, SubscriptionAIPolicy.model_id == model_id).execute()
+            admin_id = TenantModelProviderService._get_admin_tenant_id()
+            if admin_id:
+                core_provider = TenantModelProvider.get_or_none(TenantModelProvider.tenant_id == admin_id,
+                    fn.LOWER(TenantModelProvider.provider_name) == provider.lower())
+                if not core_provider:
+                    core_provider = TenantModelProvider.create(id=get_uuid(), tenant_id=admin_id, provider_name=provider)
+                inst = TenantModelInstance.get_or_none(TenantModelInstance.provider_id == core_provider.id,
+                    TenantModelInstance.instance_name == "default")
+                if not inst:
+                    # The default instance carries the provider key. Individual
+                    # model keys live on AIModel and its matching legacy row.
+                    provider_key = (prov.api_key if prov else "") or ""
+                    inst = TenantModelInstance.create(id=get_uuid(), provider_id=core_provider.id, instance_name="default",
+                        api_key=provider_key if len(provider_key) <= 512 else AIProviderService.readable_key(provider_key),
+                        extra=json.dumps({"base_url": (prov.base_url if prov else "") or ""}))
+                bits = calculate_model_type([model_type.lower()])
+                if not bits:
+                    raise ValueError("Unknown model type")
+                core_model = TenantModel.get_or_none(TenantModel.provider_id == core_provider.id,
+                    TenantModel.instance_id == inst.id, TenantModel.model_name == model_name,
+                    TenantModel.model_type.bin_and(bits) > 0)
+                act = ActiveStatusEnum.ACTIVE.value if enabled else ActiveStatusEnum.INACTIVE.value
+                if core_model:
+                    core_extra = json.loads(core_model.extra or "{}")
+                    core_extra["max_tokens"] = model_data["max_tokens"]
+                    TenantModel.update(status=act, extra=json.dumps(core_extra)).where(TenantModel.id == core_model.id).execute()
                 else:
-                    SubscriptionAIPolicyService.save(
-                        id=get_uuid(),
-                        plan_id=plan_id,
-                        model_id=model_id,
-                        model_token_limit=0,
-                        enabled=is_enabled,
-                    )
+                    TenantModel.create(id=get_uuid(), model_name=model_name, provider_id=core_provider.id,
+                        instance_id=inst.id, model_type=bits,
+                        extra=json.dumps({"max_tokens": model_data["max_tokens"]}), status=act)
+                legacy_where = ((TenantLLM.tenant_id == admin_id) & (fn.LOWER(TenantLLM.llm_factory) == provider.lower()) &
+                    (TenantLLM.llm_name == model_name))
+                legacy_values = {"api_key": enc_key, "api_base": model_data["base_url"],
+                    "max_tokens": model_data["max_tokens"], "status": "1" if enabled else "0"}
+                if TenantLLM.select().where(legacy_where).exists():
+                    TenantLLM.update(**legacy_values).where(legacy_where).execute()
+                else:
+                    TenantLLM.create(tenant_id=admin_id, llm_factory=provider, llm_name=model_name,
+                        model_type=model_type.upper(), **legacy_values)
 
-        # Audit log
-        AIAuditLogService.log_action(
-            user_id=current_user.id,
-            action="MODEL_UPDATE" if existing else "MODEL_CREATE",
-            target_type="ai_model",
-            target_id=model_id,
-            old_val=old_val,
-            new_val=model_data,
-        )
-
-        # Sync to RAGFlow core TenantLLM and TenantModel
-        try:
-            from api.db.services.tenant_model_provider_service import TenantModelProviderService
-            from api.db.services.tenant_model_instance_service import TenantModelInstanceService
-            from api.db.services.tenant_model_service import TenantModelService
-
-            admin_tenant_id = TenantModelProviderService._get_admin_tenant_id()
-            if admin_tenant_id:
-                decrypted_key = decrypt_api_key(enc_key) if enc_key else ""
-                p_obj = TenantModelProviderService.get_by_tenant_id_and_provider_name(admin_tenant_id, provider, fallback_admin=False)
-                if not p_obj:
-                    TenantModelProviderService.insert(id=get_uuid(), tenant_id=admin_tenant_id, provider_name=provider)
-                    p_obj = TenantModelProviderService.get_by_tenant_id_and_provider_name(admin_tenant_id, provider, fallback_admin=False)
-                if p_obj:
-                    inst_obj = TenantModelInstanceService.get_by_provider_id_and_instance_name(p_obj.id, "default")
-                    if not inst_obj:
-                        inst_obj = TenantModelInstanceService.create_instance(
-                            provider_id=p_obj.id,
-                            instance_name="default",
-                            api_key=decrypted_key,
-                            extra=json.dumps({"base_url": model_data["base_url"]}),
-                        )
-                    else:
-                        TenantModelInstanceService.filter_update(
-                            [TenantModelInstanceService.model.id == inst_obj.id],
-                            {"api_key": decrypted_key, "extra": json.dumps({"base_url": model_data["base_url"]})},
-                        )
-
-                    m_obj = TenantModelService.get_by_provider_id_and_instance_id_and_model_type_and_model_name(
-                        p_obj.id, inst_obj.id, model_type.upper(), model_name
-                    )
-                    status_act = ActiveStatusEnum.ACTIVE.value if model_data["enabled"] else ActiveStatusEnum.INACTIVE.value
-                    if not m_obj:
-                        TenantModelService.insert(
-                            id=get_uuid(),
-                            model_name=model_name,
-                            provider_id=p_obj.id,
-                            instance_id=inst_obj.id,
-                            model_type=model_type.upper(),
-                            extra=json.dumps({"max_tokens": model_data["max_tokens"]}),
-                            status=status_act,
-                        )
-                    else:
-                        TenantModelService.filter_update(
-                            [TenantModelService.model.id == m_obj.id],
-                            {"status": status_act},
-                        )
-        except Exception as sync_e:
-            logging.warning("Sync AIModel to RAGFlow LLM core warning: %s", sync_e)
-
+        AIAuditLogService.log_action(user_id=current_user.id, action="MODEL_UPDATE" if existing else "MODEL_CREATE",
+            target_type="ai_model", target_id=model_id, old_val=old_val, new_val=model_data)
         model_data["api_key_masked"] = mask_api_key(enc_key)
         del model_data["api_key"]
         return get_json_result(data=model_data)

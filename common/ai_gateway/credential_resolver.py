@@ -179,21 +179,24 @@ class CredentialResolver:
             "db_factory_names": [p_val],
         })
 
-        # 1. Check in-memory store (e.g. for testing or tenant sessions)
-        mem_key = f"{p_val}:{tenant_id or 'system'}"
-        if mem_key in cls._memory_store and cls._memory_store[mem_key].get("is_active", True):
-            mem_data = cls._memory_store[mem_key]
-            if mem_data.get("api_key"):
-                return mem_data["api_key"], mem_data.get("base_url") or meta.get("default_base_url")
-
-        # 2. Check AIProvider in Database (Single Source of Truth)
-        try:
-            from api.db.db_models import AIProvider
-            prov_obj = AIProvider.get_or_none(AIProvider.provider_name == p_val, AIProvider.is_global == True)
-            if prov_obj and prov_obj.api_key and prov_obj.status != "unconfigured":
-                return prov_obj.api_key, prov_obj.base_url or meta.get("default_base_url")
-        except Exception:
-            pass
+        from api.db.services.ai_provider_service import AIProviderService
+        prov_obj = AIProviderService.get_raw_by_provider_name(p_val)
+        if prov_obj:
+            url = prov_obj.base_url or meta.get("default_base_url")
+            if prov_obj.status == "unconfigured":
+                return "", url
+            if model:
+                from peewee import fn
+                from api.db.db_models import AIModel
+                model_name = model.split("@", 1)[0]
+                if model_name.lower().startswith(p_val + "/"):
+                    model_name = model_name[len(p_val) + 1:]
+                row = AIModel.get_or_none(AIModel.is_global == True, fn.LOWER(AIModel.provider) == p_val,
+                    AIModel.model_name == model_name, AIModel.enabled == True)
+                if row and row.api_key:
+                    return AIProviderService.readable_key(row.api_key), row.base_url or url
+            if prov_obj.api_key:
+                return AIProviderService.readable_key(prov_obj.api_key), url
 
         # 3. Check Database (TenantLLM)
         try:
@@ -311,48 +314,26 @@ class CredentialResolver:
         status_reason = None if is_live else f"Blocked in Admin Panel: Provider '{disp_name}' requires live outbound API verification (TASK-FOLLOWUP-LIVE-TEST-ANTHROPIC-GEMINI)."
         verif_status = "verified" if is_live else "requires_live_test"
 
-        # Check in-memory store
-        mem_key = f"{p_val}:{tenant_id or 'system'}"
-        if mem_key in cls._memory_store:
-            item = cls._memory_store[mem_key]
+        from api.db.services.ai_provider_service import AIProviderService
+        prov_obj = AIProviderService.get_raw_by_provider_name(p_val)
+        if prov_obj and (prov_obj.api_key or prov_obj.status == "unconfigured"):
+            raw_key = AIProviderService.readable_key(prov_obj.api_key)
+            configured = bool(raw_key) and prov_obj.status != "unconfigured"
             return ProviderCredentialRecord(
                 provider=p_val,
                 provider_display_name=disp_name,
-                base_url=item.get("base_url") or meta.get("default_base_url"),
-                masked_api_key=cls.mask_api_key(item.get("api_key")),
-                is_active=item.get("is_active", True) and is_live,
-                is_configured=bool(item.get("api_key")),
+                base_url=prov_obj.base_url or meta.get("default_base_url"),
+                masked_api_key=cls.mask_api_key(raw_key) if configured else "",
+                is_active=configured and is_live and prov_obj.status in ("active", "verified"),
+                is_configured=configured,
                 is_live_tested=is_live,
                 is_available_in_admin=is_live,
                 verification_status=verif_status,
                 status_reason=status_reason,
-                source="memory",
+                source="system_db",
                 supported_models=meta.get("models", []),
-                updated_at=item.get("updated_at"),
+                updated_at=prov_obj.update_time or prov_obj.create_time,
             )
-
-        # Check AIProvider in DB
-        try:
-            from api.db.db_models import AIProvider
-            prov_obj = AIProvider.get_or_none(AIProvider.provider_name == p_val, AIProvider.is_global == True)
-            if prov_obj and prov_obj.api_key:
-                return ProviderCredentialRecord(
-                    provider=p_val,
-                    provider_display_name=disp_name,
-                    base_url=prov_obj.base_url or meta.get("default_base_url"),
-                    masked_api_key=cls.mask_api_key(prov_obj.api_key),
-                    is_active=prov_obj.status == "verified" and is_live,
-                    is_configured=bool(prov_obj.api_key),
-                    is_live_tested=is_live,
-                    is_available_in_admin=is_live,
-                    verification_status=verif_status,
-                    status_reason=status_reason,
-                    source="system_db",
-                    supported_models=meta.get("models", []),
-                    updated_at=prov_obj.update_time or prov_obj.create_time,
-                )
-        except Exception:
-            pass
 
         # Check DB (TenantLLM)
         try:
@@ -415,133 +396,35 @@ class CredentialResolver:
         tenant_id: Optional[str] = None,
         is_active: bool = True,
     ) -> ProviderCredentialRecord:
-        """
-        Creates or updates provider credentials with Clean Replacement & Auto-Reactivation.
-        If api_key is masked (e.g. 'sk-proj...1234') or empty, preserves the existing stored key.
-        When a new key is saved:
-        1. Updates memory store and TenantLLM.
-        2. Updates AIProvider (status="verified", api_key=effective_key).
-        3. Auto-Reactivation Cascade: all AIModel records previously marked as 'unconfigured_provider'
-           are restored to status='active', enabled=True.
-        4. Invalidates ai_gateway provider instance cache.
-        """
+        """Persist global credentials and runtime model records in one transaction."""
+        from api.db.services.ai_provider_service import AIProviderService
         p_val = provider_type.value if isinstance(provider_type, ProviderType) else str(provider_type).lower()
-        meta = cls.PROVIDER_METADATA.get(p_val, {"name": p_val.capitalize(), "models": [], "default_base_url": None})
-        
-        now = int(time.time())
-        mem_key = f"{p_val}:{tenant_id or 'system'}"
-
-        # If incoming key is masked or empty, preserve existing key
-        effective_key = api_key
-        if "..." in (api_key or "") or not api_key:
-            existing_key, existing_url = cls.resolve(p_val, tenant_id=tenant_id)
-            effective_key = existing_key
-            if not base_url:
-                base_url = existing_url
-
-        effective_base_url = base_url or meta.get("default_base_url")
-
-        # Save in memory store
-        cls._memory_store[mem_key] = {
-            "api_key": effective_key,
-            "base_url": effective_base_url,
-            "is_active": is_active,
-            "updated_at": now,
-        }
-
-        # 1. Update AIProvider in DB
-        try:
-            from peewee import fn
-            from api.db.db_models import AIProvider
-            prov_obj = AIProvider.get_or_none(fn.LOWER(AIProvider.provider_name) == p_val)
-            if not prov_obj:
-                prov_obj = AIProvider.get_or_none(AIProvider.id == p_val)
-            if prov_obj:
-                AIProvider.update(
-                    api_key=effective_key,
-                    base_url=effective_base_url or prov_obj.base_url,
-                    status="verified" if effective_key else "unconfigured",
-                    is_global=True,
-                    update_time=now,
-                ).where(AIProvider.id == prov_obj.id).execute()
-            else:
-                AIProvider.create(
-                    id=p_val,
-                    provider_name=p_val,
-                    base_url=effective_base_url,
-                    api_key=effective_key,
-                    status="verified" if effective_key else "unconfigured",
-                    is_global=True,
-                    create_time=now,
-                    update_time=now,
-                )
-        except Exception as e:
-            logger.debug(f"AIProvider DB persist fallback for {p_val}: {e}")
-
-        # 2. Auto-Reactivation Cascade: reactivate models disabled due to unconfigured_provider
-        if effective_key:
-            try:
-                from api.db.db_models import AIModel
-                AIModel.update(
-                    status="active",
-                    enabled=True,
-                    update_time=now,
-                ).where(
-                    AIModel.provider == p_val,
-                    AIModel.status == "unconfigured_provider",
-                    AIModel.is_global == True,
-                ).execute()
-            except Exception as e:
-                logger.debug(f"AIModel auto-reactivation cascade for {p_val}: {e}")
-
-        # 3. Try persisting to database if TenantLLM is available
-        try:
-            from api.db.services.tenant_llm_service import TenantLLMService
-            t_id = tenant_id or "system"
-            factory_name = meta.get("db_factory_names", [p_val])[0]
-            
-            existing_objs = TenantLLMService.query(tenant_id=t_id, llm_factory=factory_name)
-            encoded_key = TenantLLMService._encode_api_key_config(effective_key, is_tools=True)
-            if existing_objs:
-                TenantLLMService.update_by_id(
-                    existing_objs[0].id,
-                    {
-                        "api_key": encoded_key,
-                        "api_base": effective_base_url or "",
-                        "status": "1" if is_active else "0",
-                        "update_time": now,
-                    }
-                )
-            else:
-                TenantLLMService.save(
-                    tenant_id=t_id,
-                    llm_factory=factory_name,
-                    model_type="CHAT",
-                    llm_name=meta.get("models", [factory_name])[0],
-                    api_key=encoded_key,
-                    api_base=effective_base_url or "",
-                    status="1" if is_active else "0",
-                )
-        except Exception as e:
-            logger.debug(f"DB persist optional fallback for {p_val}: {e}")
-
-        # 4. Invalidate gateway cache
-        try:
-            from common.ai_gateway.gateway import ai_gateway
-            ai_gateway.clear_cache()
-        except Exception:
-            pass
-
+        meta = cls.PROVIDER_METADATA.get(p_val, {"name": p_val, "models": [], "default_base_url": None})
+        if tenant_id not in (None, "system"):
+            raise ValueError("Global provider credentials require system scope")
+        existing = AIProviderService.get_raw_by_provider_name(p_val)
+        if "..." in (api_key or "") or not api_key or api_key == "********":
+            api_key = AIProviderService.readable_key(existing.api_key) if existing else ""
+            if not api_key:
+                raise ValueError("No saved API key")
+        name = existing.provider_name if existing else meta.get("db_factory_names", [p_val])[0]
+        saved = AIProviderService.save_global_provider({
+            "provider_name": name,
+            "api_key": api_key,
+            "base_url": base_url or (existing.base_url if existing else None) or meta.get("default_base_url") or "",
+            "status": "verified" if is_active else "unconfigured",
+        })
+        cls._memory_store.pop(f"{p_val}:system", None)
         return ProviderCredentialRecord(
             provider=p_val,
-            provider_display_name=meta.get("name", p_val.capitalize()),
-            base_url=effective_base_url,
-            masked_api_key=cls.mask_api_key(effective_key),
+            provider_display_name=meta.get("name", p_val),
+            base_url=saved["base_url"],
+            masked_api_key=cls.mask_api_key(api_key),
             is_active=is_active,
-            is_configured=bool(effective_key),
-            source="tenant_db" if tenant_id else "system_db",
+            is_configured=bool(saved["has_api_key"]),
+            source="system_db",
             supported_models=meta.get("models", []),
-            updated_at=now,
+            updated_at=saved.get("update_time"),
         )
 
     @classmethod
@@ -570,80 +453,33 @@ class CredentialResolver:
         provider_type: Union[ProviderType, str],
         tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """
-        Wipes API key for a provider and executes Wipe Cascade:
-        1. Clears in-memory store: removes key from cls._memory_store.
-        2. Clears TenantLLM: deletes or resets api_key.
-        3. Updates AIProvider: sets api_key=None, status="unconfigured".
-        4. Wipe Cascade on AIModel: marks all models for this provider as status="unconfigured_provider", enabled=False.
-        5. Invalidates ai_gateway provider instance cache.
-        
-        Returns summary of cascade impact:
-        {"provider": p_val, "status": "unconfigured", "wiped": True, "models_disabled_count": int}
-        """
+        """Clear the saved key and all platform runtime copies atomically."""
+        from peewee import fn
+        from api.db.db_models import DB, AIProvider, AIModel, TenantLLM, TenantModelProvider, TenantModelInstance
+        from api.db.services.tenant_model_provider_service import TenantModelProviderService
         p_val = provider_type.value if isinstance(provider_type, ProviderType) else str(provider_type).lower()
-        mem_key = f"{p_val}:{tenant_id or 'system'}"
-        cls._memory_store.pop(mem_key, None)
-
-        now = int(time.time())
-        models_disabled = 0
-
-        # 1. Update AIProvider in DB
-        try:
-            from peewee import fn
-            from api.db.db_models import AIProvider
-            AIProvider.update(
-                api_key=None,
-                status="unconfigured",
-                update_time=now,
-            ).where(
-                (fn.LOWER(AIProvider.provider_name) == p_val) | (AIProvider.id == p_val)
+        if tenant_id not in (None, "system"):
+            raise ValueError("Global provider credentials require system scope")
+        with DB.connection_context(), DB.atomic():
+            row = AIProvider.get_or_none(AIProvider.is_global == True,
+                (fn.LOWER(AIProvider.provider_name) == p_val) | (fn.LOWER(AIProvider.id) == p_val))
+            if row:
+                p_val = row.provider_name.lower()
+                AIProvider.update(api_key=None, status="unconfigured", update_time=int(time.time())).where(AIProvider.id == row.id).execute()
+            models_disabled = AIModel.update(api_key=None, status="unconfigured_provider", enabled=False).where(
+                fn.LOWER(AIModel.provider) == p_val, AIModel.is_global == True
             ).execute()
-        except Exception as e:
-            logger.debug(f"AIProvider wipe fallback for {p_val}: {e}")
-
-        # 2. Cascade disable all AIModel records for this provider
-        try:
-            from peewee import fn
-            from api.db.db_models import AIModel
-            models_disabled = (
-                AIModel.update(
-                    status="unconfigured_provider",
-                    enabled=False,
-                    update_time=now,
-                )
-                .where(fn.LOWER(AIModel.provider) == p_val, AIModel.is_global == True)
-                .execute()
-            )
-        except Exception as e:
-            logger.debug(f"AIModel cascade disable for {p_val}: {e}")
-
-        # 3. Clear TenantLLM
-        try:
-            from api.db.services.tenant_llm_service import TenantLLMService
-            meta = cls.PROVIDER_METADATA.get(p_val, {})
-            factory_names = meta.get("db_factory_names", [p_val])
-            t_id = tenant_id or "system"
-            for fname in factory_names:
-                existing = TenantLLMService.query(tenant_id=t_id, llm_factory=fname)
-                for obj in existing:
-                    TenantLLMService.delete_by_id(obj.id)
-        except Exception as e:
-            logger.debug(f"TenantLLM delete fallback for {p_val}: {e}")
-
-        # 4. Invalidate gateway cache
-        try:
-            from common.ai_gateway.gateway import ai_gateway
-            ai_gateway.clear_cache()
-        except Exception:
-            pass
-
-        return {
-            "provider": p_val,
-            "status": "unconfigured",
-            "wiped": True,
-            "models_disabled_count": int(models_disabled or 0),
-        }
+            admin_id = TenantModelProviderService._get_admin_tenant_id()
+            owners = [x for x in (admin_id, "system") if x]
+            TenantLLM.update(api_key="", status="0").where(TenantLLM.tenant_id.in_(owners),
+                fn.LOWER(TenantLLM.llm_factory) == p_val).execute()
+            if admin_id:
+                providers = TenantModelProvider.select(TenantModelProvider.id).where(
+                    TenantModelProvider.tenant_id == admin_id, fn.LOWER(TenantModelProvider.provider_name) == p_val)
+                TenantModelInstance.update(api_key="").where(TenantModelInstance.provider_id.in_(providers),
+                    TenantModelInstance.instance_name == "default").execute()
+        cls._memory_store.pop(f"{p_val}:system", None)
+        return {"provider": p_val, "status": "unconfigured", "wiped": True, "models_disabled_count": models_disabled}
 
     @classmethod
     def delete_provider_credentials(

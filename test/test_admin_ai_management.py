@@ -16,6 +16,7 @@
 import asyncio
 import json
 import os
+os.environ["RAGFLOW_SECRET_KEY"] = "test-only-provider-key-persistence-secret-42"
 import sys
 import types
 import unittest
@@ -315,6 +316,9 @@ from api.db.db_models import (
     DataBaseModel,
     AIProvider,
     AIModel,
+    TenantModelProvider,
+    TenantModelInstance,
+    TenantModel,
     SubscriptionPlan,
     SubscriptionAIPolicy,
     UserTokenLimit,
@@ -326,6 +330,7 @@ from api.db.db_models import (
 )
 from api.db.services.ai_policy_service import AIPolicyManager
 from common.ai_gateway.credential_resolver import CredentialResolver
+from api.utils.key_crypto import decrypt_api_key
 from common.time_utils import current_timestamp
 
 
@@ -368,6 +373,9 @@ class TestAdminAIAppProviderManagement(unittest.IsolatedAsyncioTestCase):
         cls.models = [
             AIProvider,
             AIModel,
+            TenantModelProvider,
+            TenantModelInstance,
+            TenantModel,
             SubscriptionPlan,
             SubscriptionAIPolicy,
             UserTokenLimit,
@@ -486,6 +494,82 @@ class TestAdminAIAppProviderManagement(unittest.IsolatedAsyncioTestCase):
             except Exception:
                 pass
 
+    async def test_00_global_key_survives_cold_start_and_rollback(self):
+        from api.db.services.ai_provider_service import AIProviderService
+        from api.db.services.tenant_llm_service import TenantLLMService
+        from api.db.services.tenant_model_provider_service import TenantModelProviderService
+        from common.ai_gateway.gateway import ai_gateway
+        from api.db.db_models import TenantModelInstance, TenantModelProvider
+        from unittest.mock import patch
+
+        name = "PersistenceFixture"
+        key = "fixture-api-key-for-cold-start"
+        new = "fixture-second-key-for-rotation"
+        url = "https://example.invalid/v1"
+        saved = AIProviderService.save_global_provider({
+            "provider_name": name, "api_key": key, "base_url": url,
+            "available_models": [{"model_name": "fixture-model", "model_type": "chat"}],
+        })
+        self.assertTrue(saved["has_api_key"])
+        self.assertNotIn("api_key", saved)
+        CredentialResolver._memory_store.clear()
+        self.assertEqual(CredentialResolver.resolve(name.lower()), (key, url))
+        fixture_provider = TenantModelProvider.get(TenantModelProvider.provider_name == name)
+        TenantModelInstance.update(api_key="").where(TenantModelInstance.provider_id == fixture_provider.id).execute()
+        AIModel.update(api_key="").where(AIModel.provider == name).execute()
+        with test_db.atomic():
+            AIProviderService.restore_global_credentials()
+        self.assertEqual(decrypt_api_key(AIModel.get_by_id(name.lower()+"/fixture-model").api_key), key)
+        provider = TenantModelProvider.get(TenantModelProvider.provider_name == name)
+        instance = TenantModelInstance.get(TenantModelInstance.provider_id == provider.id)
+        self.assertEqual(decrypt_api_key(instance.api_key), key)
+        self.assertEqual(TenantLLMService._decode_api_key_config(instance.api_key)[0], key)
+
+        with patch.object(TenantModelInstance, "update", side_effect=RuntimeError("injected write failure")):
+            with self.assertRaises(RuntimeError):
+                CredentialResolver.replace_provider_api_key(name, new)
+        self.assertEqual(CredentialResolver.resolve(name), (key, url))
+
+        result = CredentialResolver.replace_provider_api_key(name.lower(), new)
+        self.assertTrue(result.is_configured)
+        CredentialResolver._memory_store.clear()
+        self.assertEqual(CredentialResolver.resolve(name), (new, url))
+        self.assertEqual(decrypt_api_key(TenantModelInstance.get_by_id(instance.id).api_key), new)
+        self.assertEqual(decrypt_api_key(AIModel.get_by_id(name.lower()+"/fixture-model").api_key), new)
+
+        specific_key = "fixture-specific-model-api-key"
+        with patch("api.apps.ai_management_app.current_user", self.admin_user), patch(
+            "api.apps.ai_management_app.get_request_json",
+            AsyncMock(return_value={"provider": name, "model_name": "specific-model", "model_type": "CHAT", "api_key": specific_key}),
+        ):
+            response = _parse_resp(await ai_app.admin_save_model())
+            self.assertEqual(response["code"], 0)
+        self.assertEqual(decrypt_api_key(TenantModelInstance.get_by_id(instance.id).api_key), new)
+        self.assertEqual(decrypt_api_key(AIModel.get_by_id(name.lower()+"/specific-model").api_key), specific_key)
+        self.assertEqual(CredentialResolver.resolve(name, model="specific-model")[0], specific_key)
+        CredentialResolver.replace_provider_api_key(name, "fixture-third-provider-key")
+        self.assertEqual(decrypt_api_key(AIModel.get_by_id(name.lower()+"/specific-model").api_key), specific_key)
+        CredentialResolver.wipe_provider_api_key(name)
+        CredentialResolver._memory_store.clear()
+        self.assertEqual(CredentialResolver.resolve(name)[0], "")
+        self.assertEqual(TenantModelInstance.get_by_id(instance.id).api_key, "")
+        self.assertFalse(AIModel.get_by_id(name.lower()+"/fixture-model").enabled)
+
+    async def test_00a_gateway_recreates_cached_client_after_key_change(self):
+        from common.ai_gateway.gateway import AIGateway
+        from common.ai_gateway.types import ProviderType
+        gateway = AIGateway()
+        factory = MagicMock(side_effect=lambda **kwargs: object())
+        gateway.register_provider(ProviderType.OPENAI, factory)
+        with patch.object(CredentialResolver, "resolve", side_effect=[
+            ("first", "https://example.invalid"), ("first", "https://example.invalid"),
+            ("second", "https://example.invalid"),
+        ]):
+            first = gateway.get_provider("openai", model="fixture-model")
+            self.assertIs(first, gateway.get_provider("openai", model="fixture-model"))
+            self.assertIsNot(first, gateway.get_provider("openai", model="fixture-model"))
+        self.assertEqual(factory.call_count, 2)
+
     async def test_01_toggle_model_exclusion_persists_in_provider_extra(self):
         """
         Verify POST /v1/admin/ai/providers/<provider>/models/exclude:
@@ -595,7 +679,8 @@ class TestAdminAIAppProviderManagement(unittest.IsolatedAsyncioTestCase):
             # Verify in DB
             prov = AIProvider.get(AIProvider.provider_name == "openai")
             self.assertEqual(prov.status, "verified")
-            self.assertEqual(prov.api_key, "sk-newly-replaced-openai-key-9999")
+            self.assertEqual(decrypt_api_key(prov.api_key), "sk-newly-replaced-openai-key-9999")
+            self.assertTrue(prov.api_key.startswith("enc:v2:"))
 
             models = list(AIModel.select().where(AIModel.provider == "openai"))
             for m in models:
@@ -975,7 +1060,8 @@ class TestAdminAIAppProviderManagement(unittest.IsolatedAsyncioTestCase):
             # Check that provider has active key
             updated = AIProvider.get(AIProvider.provider_name == cohere_provider.provider_name)
             self.assertEqual(updated.status, "verified")
-            self.assertEqual(updated.api_key, "co-new-test-key-cohere-123")
+            self.assertEqual(decrypt_api_key(updated.api_key), "co-new-test-key-cohere-123")
+            self.assertTrue(updated.api_key.startswith("enc:v2:"))
 
             # Wipe key
             wipe_resp = await admin_wipe_provider_api_key(cohere_provider.provider_name)
