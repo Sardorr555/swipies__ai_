@@ -65,6 +65,18 @@ from api.utils.web_utils import (
 from common import settings
 
 
+def _email_code_required(email, *, activation):
+    disabled = {"0", "false", "no", "off"}
+    if os.environ.get("EMAIL_VERIFICATION_ENABLED", "1").strip().lower() in disabled:
+        return False
+    if activation:
+        return True
+    if os.environ.get("LOGIN_2FA_ENABLED", "1").strip().lower() in disabled:
+        return False
+    exempt = {e.strip().lower() for e in os.environ.get("LOGIN_2FA_EXEMPT_EMAILS", "").split(",") if e.strip()}
+    return email.strip().lower() not in exempt
+
+
 @manager.route("/auth/login", methods=["POST"])  # noqa: F821
 async def login():
     """
@@ -105,12 +117,7 @@ async def login():
 
     is_admin_path = (request.path or "").endswith("/admin/login")
 
-    email_verification_enabled = os.environ.get("EMAIL_VERIFICATION_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
-    login_2fa_enabled = os.environ.get("LOGIN_2FA_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
-
-    _exempt_2fa = {e.strip().lower() for e in os.environ.get("LOGIN_2FA_EXEMPT_EMAILS", "").split(",") if e.strip()}
-    _login_email = str(locals().get("email") or getattr(locals().get("user"), "email", "") or "").strip().lower()
-    if not is_admin_path and email_verification_enabled and login_2fa_enabled and _login_email not in _exempt_2fa:
+    if not is_admin_path and _email_code_required(email, activation=False):
         # Generate 6-digit numeric verification code
         code = "".join(secrets.choice(string.digits) for _ in range(6))
         salt = os.urandom(16)
@@ -937,7 +944,7 @@ async def user_add():
             code=RetCode.OPERATING_ERROR,
         )
 
-    email_verification_enabled = os.environ.get("EMAIL_VERIFICATION_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+    email_verification_enabled = _email_code_required(email_address, activation=True)
 
     visitor_id = (req.get("visitor_id") or req.get("vid") or "").strip() or None
     session_id = (req.get("session_id") or req.get("sid") or "").strip() or None
@@ -1066,6 +1073,9 @@ async def activate_account():
     POST /auth/activate
     Activate account or complete login 2FA using email and 6-digit code sent via email.
     """
+    if not _email_code_required("", activation=True):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="Email codes are disabled.")
+
     req = await get_request_json()
     email = (req.get("email") or "").strip().lower()
     code = (req.get("code") or "").strip()
@@ -1078,6 +1088,8 @@ async def activate_account():
         return get_json_result(data=False, code=RetCode.DATA_ERROR, message="Account with this email does not exist")
 
     user = users[0]
+    if not _email_code_required(email, activation=str(getattr(user, "is_active", "1")) == "0"):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="Login codes are disabled.")
 
     k_code, k_attempts, k_last, k_lock = activation_keys(email)
     if REDIS_CONN.get(k_lock):
@@ -1139,6 +1151,9 @@ async def resend_activation_code():
     POST /auth/activate/resend
     Resend 6-digit verification code to user's email.
     """
+    if not _email_code_required("", activation=True):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="Email codes are disabled.")
+
     req = await get_request_json()
     email = (req.get("email") or "").strip().lower()
 
@@ -1150,6 +1165,8 @@ async def resend_activation_code():
         return get_json_result(data=False, code=RetCode.DATA_ERROR, message="Account with this email does not exist")
 
     user = users[0]
+    if not _email_code_required(email, activation=str(getattr(user, "is_active", "1")) == "0"):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="Login codes are disabled.")
 
     k_code, k_attempts, k_last, k_lock = activation_keys(email)
     now = int(time.time())
