@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import message from '@/components/ui/message';
 import { useTranslate } from '@/hooks/common-hooks';
+import { cn } from '@/lib/utils';
 import {
   LlmKeys,
   useAddProviderInstance,
@@ -69,7 +70,7 @@ import SystemSetting from './layout/system-setting';
  *  - All other providers (including SoMark) use the generic
  *    `GenericProviderInstanceCard` path.
  */
-const SettingModelV2: FC = () => {
+const SettingModelV2: FC<{ workspace?: boolean }> = ({ workspace = false }) => {
   const navigate = useNavigate();
   const { t: tSetting } = useTranslate('setting');
   const [selection, setSelection] = useState<SidebarSelection>('default');
@@ -80,7 +81,8 @@ const SettingModelV2: FC = () => {
     queryKey: ['userAllowedModels'],
     queryFn: async () => {
       const res = await getUserAllowedModels();
-      return (res as any)?.data?.data ?? (res as any)?.data;
+      if (res?.code !== 0 || !res.data) throw new Error('Model catalog unavailable');
+      return res.data;
     },
   });
 
@@ -273,12 +275,14 @@ const SettingModelV2: FC = () => {
   );
 
   return (
-    <div className="flex w-full h-full border-[0.5px] border-border-button rounded-lg relative overflow-hidden">
-      <Spotlight />
-      <section className="flex flex-col gap-4 w-[320px] shrink-0 px-5 border-r-[0.5px] border-border-button overflow-auto scrollbar-auto">
+    <div className={cn('flex w-full border border-border-button rounded-xl relative overflow-hidden',
+      workspace ? 'h-full flex-1 flex-col md:flex-row bg-bg-card/30' : 'h-full')}>
+      {!workspace && <Spotlight />}
+      <section className={cn('flex flex-col gap-4 shrink-0 border-border-button overflow-auto scrollbar-auto',
+        workspace ? 'max-h-56 md:max-h-none md:w-60 border-b md:border-b-0 md:border-r px-3' : 'w-[320px] px-5 border-r')}>
         <Sidebar selection={selection} onSelect={setSelection} />
       </section>
-      <section className="flex-1 flex flex-col overflow-hidden">
+      <section className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {selection === 'default' ? (
           <div className="flex-1 overflow-auto scrollbar-auto">
             <SystemSetting />

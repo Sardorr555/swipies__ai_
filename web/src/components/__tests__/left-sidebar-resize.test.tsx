@@ -12,11 +12,9 @@ import {
 jest.mock('react-router', () => {
   const ReactLib = jest.requireActual('react');
   return {
-    Link: ReactLib.forwardRef(({ to, children, ...props }: any, ref: any) => (
-      <a href={to} ref={ref} {...props}>
-        {children}
-      </a>
-    )),
+    Link: ReactLib.forwardRef(({ to, children, ...props }: any, ref: any) =>
+      ReactLib.createElement('a', { href: to, ref, ...props }, children),
+    ),
     useLocation: () => ({ pathname: '/' }),
   };
 });
@@ -37,13 +35,20 @@ jest.mock('@/routes', () => ({
     Memory: '/memory',
     MemoryMessage: '/memory-message',
     Files: '/files',
+    CRM: '/crm',
+    Database: '/database',
+    AIProvider: '/ai-provider',
+    UserSetting: '/user-setting',
+    Subscription: '/subscription',
+    Pricing: '/pricing',
   },
 }));
 
 // Mock react-i18next
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => {
+    i18n: { language: 'en' },
+    t: (key: string, options?: { defaultValue?: string }) => {
       const map: Record<string, string> = {
         'header.home': 'Home',
         'header.dataset': 'Datasets',
@@ -52,9 +57,25 @@ jest.mock('react-i18next', () => ({
         'header.flow': 'Agents',
         'header.memories': 'Memories',
         'header.fileManager': 'Files',
+        'header.upgrade': 'Upgrade',
+        'workspace.crm': 'CRM',
+        'workspace.database': 'Database',
+        'workspace.aiProvider': 'AI Provider',
+        'workspace.tokenBalance': 'Token balance',
+        'workspace.today': 'Today',
+        'workspace.week': 'This week',
+        'workspace.upgrade': 'Upgrade plan',
       };
-      return map[key] || key;
+      return map[key] || options?.defaultValue || key;
     },
+  }),
+}));
+
+jest.mock('@/hooks/use-workspace-usage', () => ({
+  useWorkspaceUsage: () => ({
+    data: { plan: { name: 'PLUS' }, daily_used: 1000, daily_limit: 10000, weekly_used: 3000,
+      weekly_limit: 70000, monthly_limit: 500000, monthly_used: 12000 },
+    isFetching: false, isError: false,
   }),
 }));
 
@@ -64,6 +85,17 @@ describe('LeftSidebar Resizable and Collapsible Test Suite', () => {
   });
 
   const renderSidebar = () => render(<LeftSidebar />);
+
+  it('links new workspaces and shows remaining day and week tokens from usage', () => {
+    renderSidebar();
+    expect(screen.getByRole('link', { name: 'CRM' })).toHaveAttribute('href', '/crm');
+    expect(screen.getByRole('link', { name: 'Database' })).toHaveAttribute('href', '/database');
+    expect(screen.getByRole('link', { name: 'AI Provider' })).toHaveAttribute('href', '/ai-provider');
+    expect(screen.getByText('9,000')).toBeInTheDocument();
+    expect(screen.getByText('67,000')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Today' })).toHaveAttribute('aria-valuenow', '90');
+    expect(screen.getByTestId('sidebar-upgrade-button')).toHaveAttribute('href', '/pricing');
+  });
 
   it('renders expanded sidebar by default with default width 220px', () => {
     const { container } = renderSidebar();
@@ -158,5 +190,17 @@ describe('LeftSidebar Resizable and Collapsible Test Suite', () => {
     const { container } = renderSidebar();
     const aside = container.querySelector('aside');
     expect(aside?.style.width).toBe('350px');
+  });
+
+  it('renders upgrade button at bottom of menu in both expanded and collapsed modes', () => {
+    renderSidebar();
+    expect(screen.getByTestId('sidebar-upgrade-button')).toBeInTheDocument();
+    expect(screen.getByText('Upgrade plan')).toBeInTheDocument();
+    expect(screen.getByText('PLUS')).toBeInTheDocument();
+
+    // Collapse sidebar
+    const collapseBtn = screen.getByTitle('Свернуть боковую панель');
+    fireEvent.click(collapseBtn);
+    expect(screen.getByTestId('sidebar-upgrade-button-collapsed')).toBeInTheDocument();
   });
 });

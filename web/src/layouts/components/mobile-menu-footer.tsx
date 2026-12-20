@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { SidebarUsage } from './sidebar-usage';
 
 function FooterDivider() {
   return <span className="text-border-button select-none">|</span>;
@@ -39,6 +40,7 @@ export function MobileMenuFooter({ onClose }: MobileMenuFooterProps) {
 
   return (
     <div className="shrink-0 border-t border-border-button px-4 py-4">
+      <SidebarUsage onNavigate={onClose} />
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
         <FooterLink
           href="https://discord.com/invite/NjYzJD3GM3"

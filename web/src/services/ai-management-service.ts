@@ -204,6 +204,11 @@ export interface UserAIUsageSummary {
   total_used?: number;
   daily_used?: number;
   daily_limit?: number;
+  weekly_used?: number;
+  weekly_limit?: number;
+  week_start?: string;
+  week_end?: string;
+  is_unlimited?: boolean;
   percentage: number;
   breakdown: ModelUsageBreakdown[];
   allowed_models: SubscriptionAIPolicyItem[];
@@ -429,7 +434,7 @@ export const getAdminByokStats = () =>
 // ============================================================
 
 export const getUserAiUsage = () =>
-  request.get<ResponseData<UserAIUsageSummary>>('/v1/user/ai/usage');
+  request.get<ResponseData<UserAIUsageSummary>>('/v1/user/ai/usage', { getResponse: false });
 
 export const getUserAllowedModels = () =>
   request.get<ResponseData<{
@@ -439,7 +444,7 @@ export const getUserAllowedModels = () =>
     is_superuser?: boolean;
     can_add_custom?: boolean;
     global_instance_id?: string;
-  }>>('/v1/user/ai/allowed-models');
+  }>>('/v1/user/ai/allowed-models', { getResponse: false });
 
 export const getUserByok = () =>
   request.get<ResponseData<AIModelItem[]>>('/v1/user/ai/byok');

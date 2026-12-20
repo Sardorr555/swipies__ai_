@@ -31,6 +31,9 @@ export enum Routes {
   Logout = '/logout',
   Home = '/home',
   Datasets = '/datasets',
+  CRM = '/crm',
+  Database = '/database',
+  AIProvider = '/ai-provider',
   DatasetBase = '/dataset',
   Files = '/files',
   Dataset = `${Routes.DatasetBase}/${Routes.Files}`,
@@ -280,6 +283,18 @@ const routeConfigOptions = [
       {
         path: Routes.Datasets,
         Component: () => import('@/pages/datasets'),
+      },
+      {
+        path: Routes.CRM,
+        Component: () => import('@/pages/integrations/crm'),
+      },
+      {
+        path: Routes.Database,
+        Component: () => import('@/pages/integrations/database'),
+      },
+      {
+        path: Routes.AIProvider,
+        Component: () => import('@/pages/integrations/ai-provider'),
       },
       {
         path: Routes.DatasetBase,

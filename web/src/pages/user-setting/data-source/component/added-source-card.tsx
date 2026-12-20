@@ -18,6 +18,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { Settings, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { Routes } from '@/routes';
+import { useTranslation } from 'react-i18next';
 import { useDataSourceInfo } from '../constant';
 import { useDeleteDataSource } from '../hooks';
 import { IDataSorceInfo, IDataSourceBase } from '../interface';
@@ -25,14 +28,22 @@ import { delSourceModal } from './delete-source-modal';
 
 export type IAddedSourceCardProps = IDataSorceInfo & {
   list: IDataSourceBase[];
+  workspaceScope?: 'all' | 'crm' | 'database';
 };
 export const AddedSourceCard = (props: IAddedSourceCardProps) => {
-  const { list, name, icon } = props;
+  const { list, name, icon, workspaceScope } = props;
+  const navigate = useNavigate();
+  const { t } = useTranslation();
   const { handleDelete } = useDeleteDataSource();
   const { navigateToDataSourceDetail } = useNavigatePage();
   const { dataSourceInfo } = useDataSourceInfo();
   const toDetail = (id: string) => {
-    navigateToDataSourceDetail(id);
+    if (workspaceScope && workspaceScope !== 'all') {
+      navigate(Routes.UserSetting + Routes.DataSource + Routes.DataSourceDetailPage + '?' +
+        new URLSearchParams({ id, from: workspaceScope }).toString());
+    } else {
+      navigateToDataSourceDetail(id);
+    }
   };
   return (
     <Card className="bg-transparent border border-border-button px-5 pt-[10px] pb-5 rounded-md">
@@ -49,10 +60,11 @@ export const AddedSourceCard = (props: IAddedSourceCardProps) => {
             key={item.id}
             className="flex flex-row items-center justify-between rounded-md bg-bg-card px-[10px] py-4"
           >
-            <div className="text-sm text-text-primary ">{item.name}</div>
+            <div className="min-w-0 truncate text-sm text-text-primary" title={item.name}>{item.name}</div>
             <div className="text-sm text-text-secondary  flex gap-2">
               <Button
                 variant={'ghost'}
+                aria-label={t('workspace.manageConnection', { defaultValue: 'Manage connection' }) + ' ' + item.name}
                 className="rounded-lg px-2 py-1 bg-transparent hover:bg-bg-card"
                 onClick={() => {
                   toDetail(item.id);
@@ -63,6 +75,7 @@ export const AddedSourceCard = (props: IAddedSourceCardProps) => {
               {/* <ConfirmDeleteDialog onOk={() => handleDelete(item)}> */}
               <Button
                 variant={'ghost'}
+                aria-label={t('common.delete') + ' ' + item.name}
                 className="rounded-lg px-2 py-1 bg-transparent hover:bg-state-error-5 hover:text-state-error"
                 onClick={() =>
                   delSourceModal({

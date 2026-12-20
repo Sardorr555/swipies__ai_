@@ -570,6 +570,36 @@ class TestAdminAIAppProviderManagement(unittest.IsolatedAsyncioTestCase):
             self.assertIsNot(first, gateway.get_provider("openai", model="fixture-model"))
         self.assertEqual(factory.call_count, 2)
 
+    async def test_00b_weekly_usage_counts_only_current_week_and_tenant(self):
+        from api.db.services.ai_policy_service import AIPolicyManager
+        tenant_id = "week-usage-fixture"
+        other_tenant = "other-week-fixture"
+        ids = []
+        try:
+            for idx, (date, amount, tenant) in enumerate([
+                ("2026-12-13", 800, tenant_id),  # previous Sunday
+                ("2026-12-14", 200, tenant_id),  # Monday
+                ("2026-12-15", 300, tenant_id),
+                ("2026-12-16", 100, tenant_id),
+                ("2026-12-16", 900, other_tenant),
+                ("2026-12-17", 500, tenant_id),  # future
+            ]):
+                row_id = f"week_usage_fixture_{idx}"
+                ids.append(row_id)
+                TokenUsageLog.create(id=row_id, tenant_id=tenant, user_id=tenant, model_id="openai/gpt-4o",
+                    model_type="CHAT", total_tokens=amount, billing_period="2026-12", date_str=date)
+            with patch.object(AIPolicyManager, "get_current_date_str", return_value="2026-12-16"), patch.object(
+                    AIPolicyManager, "get_current_period", return_value="2026-12"), patch.object(
+                    AIPolicyManager, "get_user_plan", return_value={"id": "free", "daily_token_limit": 1000, "monthly_token_limit": 10000}):
+                summary = AIPolicyManager.get_user_usage_summary(tenant_id)
+            self.assertEqual(summary["daily_used"], 100)
+            self.assertEqual(summary["weekly_used"], 600)
+            self.assertEqual(summary["weekly_limit"], 7000)
+            self.assertEqual(summary["week_start"], "2026-12-14")
+            self.assertEqual(summary["week_end"], "2026-12-20")
+        finally:
+            TokenUsageLog.delete().where(TokenUsageLog.id.in_(ids)).execute()
+
     async def test_01_toggle_model_exclusion_persists_in_provider_extra(self):
         """
         Verify POST /v1/admin/ai/providers/<provider>/models/exclude:

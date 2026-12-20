@@ -29,7 +29,9 @@ import { isEqual } from 'lodash';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { ArrowLeft } from 'lucide-react';
+import { Routes } from '@/routes';
 import {
   CrmDataSourceKeys,
   DataSourceKey,
@@ -239,7 +241,11 @@ const SourceDetailPage = () => {
 
   return (
     <div className="px-10 py-5">
-      {/* <BackButton /> */}
+      <Link to={searchParams.get('from') === 'crm' ? Routes.CRM :
+        searchParams.get('from') === 'database' ? Routes.Database : Routes.UserSetting + Routes.DataSource}
+        className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary">
+        <ArrowLeft className="size-4" /> {t('common.back')}
+      </Link>
       <Card className="bg-transparent border border-border-button px-5 pt-[10px] pb-5 rounded-md mt-5">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 p-0 pb-3">
           {/* <Users className="mr-2 h-5 w-5 text-[#1677ff]" /> */}

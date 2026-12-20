@@ -50,8 +50,8 @@ function ModelFieldItem({
   const { t } = useTranslate('setting');
 
   return (
-    <div className="flex gap-3 items-center">
-      <label className="block text-sm font-normal text-text-secondary w-1/4 max-w-[150px]">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <label className="block text-sm font-normal text-text-secondary sm:w-1/4 sm:max-w-[150px]">
         {isRequired && <span className="text-state-error">*</span>}
         {label}
         {tooltip && (
@@ -66,7 +66,7 @@ function ModelFieldItem({
           </Tooltip>
         )}
       </label>
-      <div className="w-3/4 flex-1">
+      <div className="w-full min-w-0 flex-1">
         <ModelTreeSelect
           modelTypes={ModelTypeMap[id as keyof typeof ModelTypeMap] ?? ['chat']}
           value={value}
@@ -143,8 +143,8 @@ function SystemSetting() {
 
   return (
     <article className="rounded-lg w-full">
-      <header className="py-5 px-10">
-        <h2 className="text-2xl font-medium text-text-primary">
+      <header className="p-5 md:px-7">
+        <h2 className="text-xl font-semibold text-text-primary text-balance">
           {t('systemModelSettings')}
         </h2>
         <p className="mt-1 text-sm text-text-secondary ">
@@ -152,7 +152,7 @@ function SystemSetting() {
         </p>
       </header>
 
-      <div className="px-10 py-6 space-y-6 max-h-[70vh] overflow-y-auto ">
+      <div className="px-5 py-6 space-y-6 md:px-7">
         {llmList.map((item) => (
           <ModelFieldItem
             key={item.id}

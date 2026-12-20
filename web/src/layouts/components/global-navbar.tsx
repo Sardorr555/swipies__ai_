@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { LucideHouse, LucideMenu } from 'lucide-react';
+import { LucideHouse, LucideMenu, LucideContactRound, LucideDatabaseZap, LucideBot } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
@@ -18,6 +18,9 @@ const PathMap = {
   [Routes.Agents]: [Routes.Agents, Routes.AgentTemplates],
   [Routes.Memories]: [Routes.Memories, Routes.Memory, Routes.MemoryMessage],
   [Routes.Files]: [Routes.Files],
+  [Routes.CRM]: [Routes.CRM],
+  [Routes.Database]: [Routes.Database],
+  [Routes.AIProvider]: [Routes.AIProvider],
 } as const;
 
 // Match on path-segment boundaries, not a loose substring, so e.g.
@@ -76,6 +79,9 @@ const menuItems = [
     icon: MenuItemsIcon,
     icon_name: 'file',
   },
+  { path: Routes.CRM, name: 'workspace.crm', icon: LucideContactRound, icon_name: undefined },
+  { path: Routes.Database, name: 'workspace.database', icon: LucideDatabaseZap, icon_name: undefined },
+  { path: Routes.AIProvider, name: 'workspace.aiProvider', icon: LucideBot, icon_name: undefined },
 ];
 
 function useActivePath() {
@@ -126,10 +132,10 @@ const DesktopNavbarWithAnchor = () => {
                 {path === Routes.Root ? (
                   <>
                     <Icon className="size-6 stroke-[1.5]" />
-                    <span className="sr-only">{t(name)}</span>
+                    <span className="sr-only">{t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name })}</span>
                   </>
                 ) : (
-                  <span>{t(name)}</span>
+                  <span>{t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name })}</span>
                 )}
               </Link>
             </li>
@@ -177,13 +183,13 @@ const DesktopNavbarFallback = () => {
                   isActive &&
                     '!text-bg-base bg-text-primary border-b-2 border-b-accent-primary',
                 )}
-                aria-label={t(name)}
+                aria-label={t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name })}
                 aria-current={isActive ? 'page' : undefined}
               >
                 {path === Routes.Root ? (
                   <Icon className="size-6 stroke-[1.5]" />
                 ) : (
-                  <span>{t(name)}</span>
+                  <span>{t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name })}</span>
                 )}
               </Link>
             </li>
@@ -277,7 +283,7 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
                 <MobileNavItem
                   {...props}
                   to={path}
-                  label={t(name)}
+                  label={t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name })}
                   icon={icon}
                   icon_name={icon_name}
                   isActive={path === activePath}

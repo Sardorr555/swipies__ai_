@@ -52,10 +52,11 @@ const DataSourceKeys = {
 
 export const useListDataSource = () => {
   const { dataSourceInfo } = useDataSourceInfo();
-  const { data: list, isFetching } = useQuery<IDataSource[]>({
+  const { data: list, isFetching, isError, refetch } = useQuery<IDataSource[]>({
     queryKey: DataSourceKeys.list(),
     queryFn: async () => {
       const { data } = await dataSourceService.dataSourceList();
+      if (data?.code !== 0 || !Array.isArray(data.data)) throw new Error('Data sources unavailable');
       return data.data;
     },
   });
@@ -96,7 +97,7 @@ export const useListDataSource = () => {
     return sourceList;
   }, [dataSourceInfo, list]);
 
-  return { list, categorizedList: updatedDataSourceTemplates, isFetching };
+  return { list, categorizedList: updatedDataSourceTemplates, isFetching, isError, refetch };
 };
 
 export const useAddDataSource = ({ isEdit = false }: { isEdit?: boolean }) => {

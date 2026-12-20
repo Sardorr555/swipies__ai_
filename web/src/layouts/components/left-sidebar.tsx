@@ -7,6 +7,9 @@ import {
   LucideBrain,
   LucideCpu,
   LucideDatabase,
+  LucideDatabaseZap,
+  LucideContactRound,
+  LucideBot,
   LucideFolderOpen,
   LucideHouse,
   LucideMessageSquareText,
@@ -14,6 +17,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
+import { SidebarUsage } from './sidebar-usage';
 import {
   Tooltip,
   TooltipContent,
@@ -37,6 +41,9 @@ const PathMap = {
   [Routes.Agents]: [Routes.Agents, Routes.AgentTemplates],
   [Routes.Memories]: [Routes.Memories, Routes.Memory, Routes.MemoryMessage],
   [Routes.Files]: [Routes.Files],
+  [Routes.CRM]: [Routes.CRM],
+  [Routes.Database]: [Routes.Database],
+  [Routes.AIProvider]: [Routes.AIProvider],
 } as const;
 
 const matchesPath = (pathname: string, candidate: string) =>
@@ -65,6 +72,9 @@ const menuItems = [
   },
   { path: Routes.Memories, name: 'header.memories', icon: LucideBrain },
   { path: Routes.Files, name: 'header.fileManager', icon: LucideFolderOpen },
+  { path: Routes.CRM, name: 'workspace.crm', icon: LucideContactRound },
+  { path: Routes.Database, name: 'workspace.database', icon: LucideDatabaseZap },
+  { path: Routes.AIProvider, name: 'workspace.aiProvider', icon: LucideBot },
 ];
 
 export function LeftSidebar({
@@ -222,13 +232,13 @@ export function LeftSidebar({
         {/* Navigation items */}
         <nav
           className={cn(
-            'flex-1 space-y-1 overflow-y-auto overflow-x-hidden',
+            'min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden',
             isCollapsed ? 'px-2' : 'px-3',
           )}
         >
           {menuItems.map(({ path, name, icon: Icon, ...itemProps }) => {
             const isActive = path === activePath;
-            const labelText = t(name);
+            const labelText = t(name, { defaultValue: name === 'workspace.crm' ? 'CRM' : name === 'workspace.database' ? 'Database' : name === 'workspace.aiProvider' ? 'AI Provider' : name });
 
             if (isCollapsed) {
               return (
@@ -299,15 +309,17 @@ export function LeftSidebar({
           })}
         </nav>
 
+        <SidebarUsage collapsed={isCollapsed} />
+
         {/* Footer */}
         {!isCollapsed ? (
-          <div className="px-4 py-4 border-t border-border-default/25">
+          <div className="px-4 py-3 border-t border-border-default/25 flex items-center justify-between">
             <p className="text-[10px] text-text-secondary/40 font-medium tracking-wide">
               Swipies AI
             </p>
           </div>
         ) : (
-          <div className="py-3.5 border-t border-border-default/25 flex items-center justify-center">
+          <div className="py-2.5 border-t border-border-default/25 flex items-center justify-center">
             <span className="text-[9px] text-text-secondary/40 font-semibold tracking-wider uppercase">
               AI
             </span>

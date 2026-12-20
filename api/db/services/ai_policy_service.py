@@ -16,7 +16,7 @@
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from peewee import fn
 
 from common.time_utils import current_timestamp
@@ -824,6 +824,19 @@ class AIPolicyManager:
         if not daily_used and user_id:
             daily_used = cls.get_user_daily_tokens_used(user_id, date_str)
 
+        today = datetime.strptime(date_str, "%Y-%m-%d").date()
+        week_start = today - timedelta(days=today.weekday())
+        usage_scope = TokenUsageLog.user_id == user_id if is_user_override and user_id else TokenUsageLog.tenant_id == tenant_id
+        week_range = ((TokenUsageLog.date_str >= week_start.isoformat()) &
+                      (TokenUsageLog.date_str <= date_str))
+        weekly_used = int(TokenUsageLog.select(fn.SUM(TokenUsageLog.total_tokens)).where(usage_scope, week_range).scalar() or 0)
+        if not weekly_used and user_id and not is_user_override:
+            weekly_used = int(TokenUsageLog.select(fn.SUM(TokenUsageLog.total_tokens)).where(
+                TokenUsageLog.user_id == user_id, week_range).scalar() or 0)
+        weekly_limit = daily_limit * 7 if daily_limit > 0 else -1
+        user = User.get_or_none(User.id == user_id) if user_id else None
+        is_unlimited = bool(user and getattr(user, "is_superuser", False))
+
         percentage = round((monthly_used / monthly_limit) * 100, 1) if monthly_limit > 0 else 0
 
         # Model breakdown for current billing period
@@ -860,6 +873,11 @@ class AIPolicyManager:
             "monthly_limit": monthly_limit,
             "daily_used": daily_used,
             "daily_limit": daily_limit,
+            "weekly_used": weekly_used,
+            "weekly_limit": weekly_limit,
+            "week_start": week_start.isoformat(),
+            "week_end": (week_start + timedelta(days=6)).isoformat(),
+            "is_unlimited": is_unlimited,
             "percentage": percentage,
             "breakdown": breakdown,
             "allowed_models": list(policies),
