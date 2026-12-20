@@ -70,10 +70,14 @@ import SystemSetting from './layout/system-setting';
  *  - All other providers (including SoMark) use the generic
  *    `GenericProviderInstanceCard` path.
  */
-const SettingModelV2: FC<{ workspace?: boolean }> = ({ workspace = false }) => {
+const SettingModelV2: FC<{ workspace?: boolean; selection?: SidebarSelection; onSelectionChange?: (selection: SidebarSelection) => void }> = ({
+  workspace = false, selection: controlledSelection, onSelectionChange,
+}) => {
   const navigate = useNavigate();
   const { t: tSetting } = useTranslate('setting');
-  const [selection, setSelection] = useState<SidebarSelection>('default');
+  const [internalSelection, setInternalSelection] = useState<SidebarSelection>('default');
+  const selection = controlledSelection ?? internalSelection;
+  const setSelection = onSelectionChange ?? setInternalSelection;
   const [upgradeModalVisible, setUpgradeModalVisible] = useState(false);
 
   // Swipies allowed models & PRO BYOK gating

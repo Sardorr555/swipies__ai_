@@ -41,7 +41,8 @@ const AddDataSourceModal = ({
   loading,
   sourceData,
   onOk,
-}: IModalProps<FieldValues> & { sourceData?: IDataSorceInfo }) => {
+  template,
+}: IModalProps<FieldValues> & { sourceData?: IDataSorceInfo; template?: { values: FieldValues; note: string } }) => {
   const { t } = useTranslation();
   const formRef = useRef<DynamicFormRef>(null);
   const fields = useMemo<FormFieldConfig[]>(() => {
@@ -66,8 +67,9 @@ const AddDataSourceModal = ({
           sourceData?.id as keyof typeof DataSourceFormDefaultValues
         ] as FieldValues,
         getCommonExtraDefaultValues(),
+        template?.values,
       ) as FieldValues,
-    [sourceData],
+    [sourceData, template],
   );
 
   const handleOk = useCallback(
@@ -109,6 +111,7 @@ const AddDataSourceModal = ({
       cancelText={t('common.cancel')}
       footer={<div className="p-4"></div>}
     >
+      {template && <p className="mb-4 rounded-lg border border-border-button bg-accent-primary/5 px-3 py-2 text-sm text-text-secondary text-pretty">{template.note}</p>}
       <DynamicForm.Root
         ref={formRef}
         fields={fields}

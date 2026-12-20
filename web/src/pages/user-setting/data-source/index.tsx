@@ -14,13 +14,15 @@
  *  limitations under the License.
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { ContactRound, Database, Layers3, Link2, Plus, Search, Server, Unplug } from 'lucide-react';
+import { ArrowDown, ContactRound, Database, FolderOpen, Layers3, Link2, Plus, RefreshCw, Search, Server, Unplug } from 'lucide-react';
 import { WorkspaceHeading, WorkspaceMetrics } from '@/pages/integrations/workspace-heading';
+import { WorkspaceTemplates } from '@/pages/integrations/workspace-templates';
+import { getSourceTemplateValues, type SourceTemplate, sourceTemplates } from '@/pages/integrations/source-templates';
 import AddDataSourceModal from './add-datasource-modal';
 import { AddedSourceCard } from './component/added-source-card';
 import { DataSourceKey, useDataSourceInfo, CrmDataSourceKeys } from './constant';
@@ -63,11 +65,39 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
   const { dataSourceInfo } = useDataSourceInfo();
   const { list, categorizedList, isFetching, isError, refetch } = useListDataSource();
   const [search, setSearch] = useState('');
+  const [template, setTemplate] = useState<{ values: ReturnType<typeof getSourceTemplateValues>; note: string }>();
+  const catalogRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<'all' | 'database' | 'other'>('all');
   const { addSource, addLoading, addingModalVisible, handleAddOk, hideAddingModal, showAddingModal } = useAddDataSource({});
   const catalog = useMemo(() => Object.values(DataSourceKey)
     .filter((id) => sourceBelongsToScope(id, scope) && dataSourceInfo[id])
     .map((id) => ({ id, ...dataSourceInfo[id] })), [dataSourceInfo, scope]);
+  const openConnector = (source: IDataSorceInfo, preset?: SourceTemplate) => {
+    setTemplate(preset ? {
+      values: getSourceTemplateValues(preset, t('workspace.templates.' + preset.id + '.title')),
+      note: t(scope === 'crm' ? 'workspace.crmTemplateNote' : databaseKeys.has(preset.source) ? 'workspace.sqlTemplateNote' : 'workspace.sourceTemplateNote'),
+    } : undefined);
+    showAddingModal(source);
+  };
+  const browseCatalog = () => {
+    catalogRef.current?.scrollIntoView({ block: 'start' });
+  };
+  const templates = scope === 'all' ? [] : sourceTemplates[scope].flatMap((preset) => {
+    const source = catalog.find((item) => item.id === preset.source);
+    if (!source) return [];
+    const key = 'workspace.templates.' + preset.id;
+    return [{
+      id: preset.id,
+      emoji: preset.emoji,
+      title: t(key + '.title'),
+      description: t(key + '.description'),
+      details: t(key + '.details'),
+      service: source.name,
+      serviceIcon: source.icon,
+      onSelect: () => openConnector(source, preset),
+    }];
+  });
+
   const connected = categorizedList.filter((item) => sourceBelongsToScope(item.id, scope));
   const counts = new Map(connected.map((item) => [item.id, item.list.length]));
   const count = connected.reduce((sum, item) => sum + item.list.length, 0);
@@ -100,18 +130,33 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
   return (
     <div className="h-full w-full min-w-0 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6 lg:p-8">
-        <WorkspaceHeading title={title} description={description} icon={scope === 'crm' ? ContactRound : Database} />
+        <WorkspaceHeading title={title} description={description} icon={scope === 'crm' ? ContactRound : Database}>
+          {scope !== 'all' && (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="lg">
+                <a href="/datasets"><FolderOpen className="size-4" />{t('workspace.openDatasets')}</a>
+              </Button>
+              <Button variant="accent" size="lg" onClick={browseCatalog}>
+                <Plus className="size-4" />{t('workspace.addConnection', { defaultValue: 'Add connection' })}
+              </Button>
+            </div>
+          )}
+        </WorkspaceHeading>
         <WorkspaceMetrics metrics={[
           { label: t('workspace.connections', { defaultValue: 'Connections' }), value: known ? count : '—', icon: Link2 },
           { label: t('workspace.configuredServices', { defaultValue: 'Configured services' }), value: known ? connected.length : '—', icon: Server },
           { label: t('workspace.availableIntegrations', { defaultValue: 'Available integrations' }), value: catalog.length, icon: Layers3 },
         ]} />
 
+        {scope !== 'all' && (
+          <WorkspaceTemplates title={t('workspace.readyTemplates')} description={t('workspace.sourceTemplateDescription')} cards={templates} />
+        )}
+
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-text-primary text-balance">{t('workspace.yourConnections', { defaultValue: 'Your connections' })}</h2>
             <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
-              {t('workspace.refresh', { defaultValue: 'Refresh' })}
+              <RefreshCw className="size-3.5" />{t('workspace.refresh', { defaultValue: 'Refresh' })}
             </Button>
           </div>
           {isError ? (
@@ -121,12 +166,13 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
           ) : !known && isFetching ? (
             <div aria-label={t('workspace.loading', { defaultValue: 'Loading…' })} className="h-20 rounded-xl border border-border-button bg-bg-card/50" />
           ) : connected.length === 0 ? (
-            <div className="flex items-center gap-3 rounded-xl border border-dashed border-border-button p-5">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border-button bg-bg-card/30 p-5">
               <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-bg-input text-text-secondary"><Unplug className="size-5" /></div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-text-primary">{t('workspace.noConnections', { defaultValue: 'No connections yet' })}</p>
                 <p className="mt-0.5 text-xs text-text-secondary text-pretty">{t('workspace.chooseIntegration', { defaultValue: 'Choose an integration below to get started.' })}</p>
               </div>
+              <Button variant="outline" onClick={browseCatalog}>{t('workspace.browseCatalog')}<ArrowDown className="size-4" /></Button>
             </div>
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
@@ -135,7 +181,7 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
           )}
         </section>
 
-        <section className="space-y-5">
+        <section ref={catalogRef} className="scroll-mt-5 space-y-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-lg font-semibold text-text-primary text-balance">{t('workspace.integrationCatalog', { defaultValue: 'Integration catalog' })}</h2>
             <label className="relative w-full sm:w-64">
@@ -167,12 +213,13 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
           {groups.filter((group) => group.items.length > 0).map((group) => (
             <section key={group.id} className="space-y-3">
               <div className="flex items-center gap-2">
+                {group.id === 'crm' ? <ContactRound className="size-4 text-text-secondary" /> : group.id === 'database' ? <Database className="size-4 text-text-secondary" /> : <Layers3 className="size-4 text-text-secondary" />}
                 <h3 className="text-sm font-semibold text-text-primary">{group.label}</h3>
                 <span className="rounded-md bg-bg-input px-2 py-0.5 text-xs tabular-nums text-text-secondary">{group.items.length}</span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {group.items.map((item) => <AvailableSourceCard key={item.id} item={item}
-                  count={known ? counts.get(item.id) || 0 : undefined} onAdd={() => showAddingModal(item)} />)}
+                  count={known ? counts.get(item.id) || 0 : undefined} onAdd={() => openConnector(item)} />)}
               </div>
             </section>
           ))}
@@ -180,7 +227,7 @@ export function DataSourcesWorkspace({ scope = 'all' }: { scope?: Scope }) {
       </div>
 
       {addingModalVisible && <AddDataSourceModal visible loading={addLoading} hideModal={hideAddingModal}
-        onOk={handleAddOk} sourceData={addSource} />}
+        onOk={handleAddOk} sourceData={addSource} template={template} />}
     </div>
   );
 }

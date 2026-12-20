@@ -173,6 +173,83 @@ export default {
       configuredProviders: "Configured providers",
       allowedModels: "Models in your plan",
       modelSettings: "Model configuration",
+      readyTemplates: "Ready-to-use templates",
+      sourceTemplateDescription: "Pick a common setup. Your connection form opens with suggested settings ready to edit.",
+      useTemplate: "Use template",
+      manageTemplate: "Manage",
+      browseCatalog: "Browse catalog",
+      openDatasets: "Open datasets",
+      openChat: "Open chat",
+      configureDefaults: "Default models",
+      crmTemplateNote: "Review the suggested entities and CRM access mode, enter your credentials and test the connection.",
+      sqlTemplateNote: "This example uses a sample schema. Replace the table and column names with yours, then test the connection with read-only database credentials.",
+      sourceTemplateNote: "Enter your source details and credentials, then test the connection before saving.",
+      aiStarterTitle: "Start with an AI provider",
+      aiStarterDescription: "Choose a setup to open its model configuration. Connecting your own provider depends on your subscription.",
+      providerTemplateDescription: "Connect an endpoint and configure the models it supports.",
+      providerKeyRequired: "Provider setup required",
+      noProviderTemplates: "Provider templates are unavailable. You can still review your default model settings.",
+      providerConfigured: "Instance configured",
+      templates: {
+        salesPipeline: {
+          title: "Sales pipeline",
+          description: "Make current deals and customer contacts searchable in your dataset.",
+          details: "Leads & contacts · hourly",
+        },
+        customerDirectory: {
+          title: "Customer directory",
+          description: "Build an assistant-ready directory from customer and company records.",
+          details: "Contacts & companies · hourly",
+        },
+        leadIntake: {
+          title: "Lead management",
+          description: "Sync incoming leads and enable creating or updating CRM records.",
+          details: "Leads & contacts · CRM actions enabled",
+        },
+        productDirectory: {
+          title: "Product directory",
+          description: "Import product and service records from your 1C catalog.",
+          details: "1C nomenclature · read-only",
+        },
+        productCatalog: {
+          title: "Product catalog",
+          description: "Index product names and descriptions from a MySQL table.",
+          details: "Sample SELECT · products",
+        },
+        supportArticles: {
+          title: "Support knowledge",
+          description: "Turn PostgreSQL support articles into searchable knowledge.",
+          details: "Sample SELECT · articles",
+        },
+        analyticsTable: {
+          title: "Analytics table",
+          description: "Bring structured customer records from a BigQuery table into a dataset.",
+          details: "Sample dataset · analytics",
+        },
+        teamDocuments: {
+          title: "Team documents",
+          description: "Connect shared Google Drive documents and guides to your dataset.",
+          details: "Cloud files · Google Drive",
+        },
+      },
+      aiTemplates: {
+        openai: {
+          title: "AI chat & assistants",
+          description: "Configure an OpenAI instance for conversations, agents and supported models.",
+        },
+        anthropic: {
+          title: "Writing & document reasoning",
+          description: "Set up Anthropic models for drafting, analysis and long-form conversations.",
+        },
+        gemini: {
+          title: "Text & multimodal",
+          description: "Configure Gemini models for text and supported multimodal tasks.",
+        },
+        ollama: {
+          title: "Self-hosted AI",
+          description: "Connect a reachable Ollama endpoint and manage its available models.",
+        },
+      },
     },
     header: {
       upgrade: 'Upgrade to Pro',

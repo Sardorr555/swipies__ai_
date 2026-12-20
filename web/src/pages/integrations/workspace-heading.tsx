@@ -28,7 +28,7 @@ export function WorkspaceMetrics({ metrics }: { metrics: { label: string; value:
     <div className="grid gap-3 sm:grid-cols-3">
       {metrics.map(({ label, value, icon: Icon }) => (
         <div key={label} className="flex items-center gap-3 rounded-xl border border-border-button bg-bg-card/50 p-4 min-w-0">
-          <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-bg-input text-text-secondary">
+          <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-primary/10 text-accent-primary">
             <Icon className="size-5" />
           </div>
           <div className="min-w-0">

@@ -146,6 +146,83 @@ export default {
       configuredProviders: "Sozlangan provayderlar",
       allowedModels: "Tarifdagi modellar",
       modelSettings: "Modellar sozlamalari",
+      readyTemplates: "Tayyor shablonlar",
+      sourceTemplateDescription: "Ssenariyni tanlang. Ulanish shakli tahrirlash mumkin bo‘lgan tavsiya etilgan sozlamalar bilan ochiladi.",
+      useTemplate: "Foydalanish",
+      manageTemplate: "Sozlash",
+      browseCatalog: "Katalogni ochish",
+      openDatasets: "Bilim bazalari",
+      openChat: "Chatni ochish",
+      configureDefaults: "Standart modellar",
+      crmTemplateNote: "Tavsiya etilgan obyektlar va CRM ruxsatlarini tekshiring, o‘z ma’lumotlaringizni kiriting va ulanishni sinang.",
+      sqlTemplateNote: "Bu namunaviy sxema. Jadval va ustun nomlarini o‘zingiznikiga almashtiring, keyin faqat o‘qish huquqi bilan ulanishni sinang.",
+      sourceTemplateNote: "Manbangiz parametrlari va kirish ma’lumotlarini kiriting, saqlashdan oldin ulanishni sinang.",
+      aiStarterTitle: "AI provayderidan boshlang",
+      aiStarterDescription: "Model sozlamalarini ochish uchun ssenariyni tanlang. Shaxsiy provayderni ulash tarifingizga bog‘liq.",
+      providerTemplateDescription: "Xizmat manzilini ulang va qo‘llab-quvvatlanadigan modellarni sozlang.",
+      providerKeyRequired: "Sozlash talab etiladi",
+      noProviderTemplates: "Provayder shablonlari mavjud emas. Standart model sozlamalarini ko‘rishingiz mumkin.",
+      providerConfigured: "Ulanish sozlangan",
+      templates: {
+        salesPipeline: {
+          title: "Savdo jarayoni",
+          description: "Joriy bitimlar va mijoz kontaktlarini bilim bazasida qidirish imkonini yarating.",
+          details: "Bitimlar va kontaktlar · har soat",
+        },
+        customerDirectory: {
+          title: "Mijozlar katalogi",
+          description: "Mijozlar va kompaniyalar ma’lumotlarini AI yordamchisi uchun yig‘ing.",
+          details: "Kontaktlar va kompaniyalar · har soat",
+        },
+        leadIntake: {
+          title: "Lidlarni boshqarish",
+          description: "Kiruvchi lidlarni sinxronlang va CRM yozuvlarini yaratish yoki yangilashga ruxsat bering.",
+          details: "Lidlar va kontaktlar · CRM amallari yoqilgan",
+        },
+        productDirectory: {
+          title: "1C nomenklaturasi",
+          description: "1C katalogidan mahsulot va xizmat ma’lumotlarini import qiling.",
+          details: "Nomenklatura · faqat o‘qish",
+        },
+        productCatalog: {
+          title: "Mahsulot katalogi",
+          description: "MySQL jadvalidagi mahsulot nomlari va tavsiflarini bilim bazasiga qo‘shing.",
+          details: "SELECT namunasi · products",
+        },
+        supportArticles: {
+          title: "Yordam bilim bazasi",
+          description: "PostgreSQL yordam maqolalarini qidirish mumkin bo‘lgan bilimga aylantiring.",
+          details: "SELECT namunasi · articles",
+        },
+        analyticsTable: {
+          title: "Tahlil jadvali",
+          description: "BigQuery jadvalidagi mijozlar ma’lumotlarini bilim bazasiga olib keling.",
+          details: "Namuna · analytics",
+        },
+        teamDocuments: {
+          title: "Jamoa hujjatlari",
+          description: "Google Drive umumiy hujjatlari va yo‘riqnomalarini bilim bazasiga ulang.",
+          details: "Bulutli fayllar · Google Drive",
+        },
+      },
+      aiTemplates: {
+        openai: {
+          title: "AI chat va yordamchilar",
+          description: "OpenAI xizmatini suhbatlar, agentlar va modellar uchun sozlang.",
+        },
+        anthropic: {
+          title: "Matn va hujjat tahlili",
+          description: "Anthropic modellarini matn yozish, tahlil va uzun suhbatlar uchun sozlang.",
+        },
+        gemini: {
+          title: "Matn va multimodal AI",
+          description: "Gemini modellarini matn va multimodal vazifalar uchun sozlang.",
+        },
+        ollama: {
+          title: "Shaxsiy AI modellari",
+          description: "Ulanish mumkin bo‘lgan Ollama serverini ulang va modellarini boshqaring.",
+        },
+      },
     },
     header: {
       upgrade: 'Pro tarifiga o‘tish',
