@@ -3142,7 +3142,12 @@ export const getDataSourceFieldsWithExtras = (
   }
 
   const formFields = generateDataSourceFormFields(t);
-  const sourceFields = formFields[source] || [];
+  const sourceFields = (formFields[source] || []).map((field) =>
+    field.type === FormFieldType.Password ||
+    (field.type === FormFieldType.Text && field.name.startsWith('config.credentials.'))
+      ? { ...field, autoComplete: 'new-password' }
+      : field,
+  );
   const extraFields = getCommonExtraFields(t, source);
 
   if (source !== DataSourceKey.JIRA) {

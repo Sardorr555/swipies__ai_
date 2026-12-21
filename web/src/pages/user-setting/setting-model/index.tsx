@@ -140,14 +140,15 @@ const SettingModelV2: FC<{ workspace?: boolean; selection?: SidebarSelection; on
 
   const queryClient = useQueryClient();
 
-  // Active provider query string, empty when on the 'default' entry.
-  const providerQueryName = selection === 'default' ? '' : selection;
-
-  const { data: instances = [], isLoading: instancesLoading } =
+  // Instance listing requires an existing tenant provider. Selecting a
+  // catalog entry for the first time should show setup without an API error.
+  const selectedProvider = selection === 'default' ? '' : selection;
+  const { data: addedProviders, loading: providersLoading } = useFetchAddedProviders();
+  const providerQueryName = addedProviders.some((provider) => provider.name === selectedProvider)
+    ? selectedProvider : '';
+  const { data: instances = [], isLoading: instancesFetching } =
     useFetchProviderInstances(providerQueryName);
-
-  // The sidebar needs added-providers query invalidated on successful saves.
-  useFetchAddedProviders();
+  const instancesLoading = providersLoading || instancesFetching;
 
   // Reset selection-scoped transient state when switching providers.
   useEffect(() => {
@@ -248,7 +249,7 @@ const SettingModelV2: FC<{ workspace?: boolean; selection?: SidebarSelection; on
       }
       setDraftIds([]);
       queryClient.invalidateQueries({
-        queryKey: LlmKeys.providerInstances(providerQueryName),
+        queryKey: LlmKeys.providerInstances(selectedProvider),
       });
     } finally {
       setSaving(false);
@@ -257,7 +258,7 @@ const SettingModelV2: FC<{ workspace?: boolean; selection?: SidebarSelection; on
     addProviderInstance,
     updateProviderInstance,
     queryClient,
-    providerQueryName,
+    selectedProvider,
     instances,
     tSetting,
     canAddCustom,

@@ -195,3 +195,19 @@ describe('CRM data sources', () => {
   });
 });
 
+
+describe('Connector credential autofill', () => {
+  it('prevents saved login credentials from populating connector forms', () => {
+    for (const source of [DataSourceKey.AMOCRM, DataSourceKey.POSTGRESQL]) {
+      const fields = getDataSourceFieldsWithExtras(translate, source);
+      const credentials = fields.filter((field) =>
+        field.name.startsWith('config.credentials.') &&
+        (field.type === FormFieldType.Text || field.type === FormFieldType.Password),
+      );
+      expect(credentials.length).toBeGreaterThan(0);
+      for (const field of credentials) {
+        expect(field).toHaveProperty('autoComplete', 'new-password');
+      }
+    }
+  });
+});
