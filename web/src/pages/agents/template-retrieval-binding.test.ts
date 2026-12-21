@@ -52,9 +52,16 @@ const starterLikeDsl = {
 };
 
 describe('countUnboundRetrieval', () => {
-  it('counts every unbound dataset retrieval in both DSL views', () => {
+  it('counts a dataset retrieval mirrored in both DSL views once', () => {
     expect(countUnboundRetrieval(starterLikeDsl as any)).toEqual({
-      datasetCount: 2,
+      datasetCount: 1,
+      memoryCount: 0,
+    });
+  });
+
+  it('counts graph-only legacy templates when no components block exists', () => {
+    expect(countUnboundRetrieval({ graph: starterLikeDsl.graph })).toEqual({
+      datasetCount: 1,
       memoryCount: 0,
     });
   });

@@ -35,9 +35,7 @@ interface CreateSearchProps {
 }
 
 interface CreateSearchResponse {
-  id: string;
-  name: string;
-  description: string;
+  search_id: string;
 }
 
 export const useCreateSearch = () => {
@@ -326,7 +324,7 @@ export const useUpdateSearch = () => {
       }
       return response.data;
     },
-    onSuccess: (data, variables) => {
+    onSuccess: (_data, variables) => {
       message.success(t('message.updated'));
       queryClient.invalidateQueries({
         queryKey: ['searchDetail', variables.search_id],
@@ -372,35 +370,28 @@ export const useRenameSearch = () => {
   }, [hideChatRenameModal]);
 
   const onSearchRenameOk = useCallback(
-    async (name: string, callBack?: () => void) => {
-      let res;
+    async (name: string, callBack?: () => void, description?: string) => {
       setLoading(true);
-      if (search?.id) {
-        try {
-          const response = await searchService.getSearchDetail({
-            search_id: search?.id,
-          });
+      try {
+        if (search?.id) {
+          const response = await searchService.getSearchDetail({ search_id: search.id });
           const detail = response.data?.data;
-
+          if (!detail) return;
           // oxlint-disable-next-line typescript/no-unused-vars
           const { id, created_by, update_time, ...searchDataTemp } = detail;
-          res = await updateSearch({
-            ...searchDataTemp,
-            name: name,
-            search_id: search?.id,
-          } as unknown as IUpdateSearchProps);
-        } catch (e) {
-          console.error('error', e);
+          await updateSearch({ ...searchDataTemp, name, search_id: search.id } as IUpdateSearchProps);
+        } else {
+          const result = await createSearch({ name, ...(description ? { description } : {}) });
+          if (!result?.search_id) return;
+          navigateToSearch(result.search_id)();
         }
-      } else {
-        res = await createSearch({ name: name });
+        callBack?.();
+        handleHideModal();
+      } catch (error) {
+        console.error('Could not save search', error);
+      } finally {
+        setLoading(false);
       }
-      if (res && !search?.id) {
-        navigateToSearch(res?.search_id)();
-      }
-      callBack?.();
-      setLoading(false);
-      handleHideModal();
     },
     [search, createSearch, handleHideModal, navigateToSearch, updateSearch],
   );

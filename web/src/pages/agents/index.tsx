@@ -1,6 +1,4 @@
 import { CardContainer } from '@/components/card-container';
-import { EmptyCardType } from '@/components/empty/constant';
-import { EmptyAppCard } from '@/components/empty/empty';
 import ListFilterBar from '@/components/list-filter-bar';
 import { RenameDialog } from '@/components/rename-dialog';
 import { Button } from '@/components/ui/button';
@@ -14,11 +12,13 @@ import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { ListDeletionKey } from '@/constants/list-deletion';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
-import { useFetchAgentListByPage } from '@/hooks/use-agent-request';
+import { useFetchAgentListByPage, useFetchAgentTemplates } from '@/hooks/use-agent-request';
+import { WorkspaceTemplates } from '@/pages/integrations/workspace-templates';
+import { WorkspaceListPage, WorkspaceCollection, WorkspaceCollectionEmpty, WorkspaceCollectionLoading } from '@/pages/integrations/workspace-list';
 import { useDeleteCompilationTemplateGroup } from '@/hooks/use-compilation-template-group-request';
 import { Routes } from '@/routes';
 import { pick } from 'lodash';
-import { Clipboard, ClipboardPlus, FileInput, Plus } from 'lucide-react';
+import { Bot, Clipboard, ClipboardPlus, FileInput, Plus } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -34,7 +34,10 @@ import { useRenameAgent } from './use-rename-agent';
 const CompilationGroupCategory = 'compilation_template_group';
 
 export default function Agents() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const templates = useFetchAgentTemplates() || [];
+  const language = i18n?.language === 'zh' ? 'zh' : i18n?.language === 'de' ? 'de' : 'en';
+  const recommended = templates.filter((item) => item.canvas_types?.some((type) => typeof type === 'string' && type.toLowerCase() === 'recommended') || item.canvas_type?.toLowerCase() === 'recommended');
 
   const {
     data,
@@ -124,145 +127,53 @@ export default function Agents() {
     }
   }, [isCreate, showCreatingModal, searchUrl, setSearchUrl]);
 
+  const featuredTemplates = (recommended.length ? recommended : templates).slice(0, 4).map((item, index) => ({
+    id: item.id,
+    emoji: ['🤖', '💬', '📊', '⚙️'][index],
+    title: item.title?.[language] || item.title?.en || t('flow.createFromTemplate'),
+    description: item.description?.[language] || item.description?.en,
+    serviceIcon: <Bot className="size-5" />,
+    onSelect: () => navigate(Routes.AgentTemplates + '?' + new URLSearchParams({ template: item.id }).toString()),
+  }));
+
   return (
     <>
-      <article
-        className="size-full min-w-0 flex flex-col"
-        data-testid="agents-list"
-      >
-        <header className="mb-4 min-w-0 px-5 pt-8">
-          <ListFilterBar
-            title={t('flow.agents')}
-            icon="agents"
-            searchString={searchString}
-            onSearchChange={handleInputChange}
-            filters={filters}
-            onChange={handleFilterSubmit}
-            value={filterValue}
-          >
+      <WorkspaceListPage testId="agents-list">
+        <header>
+          <ListFilterBar title={t('flow.agents')} icon="agents" searchString={searchString}
+            onSearchChange={handleInputChange} filters={filters} onChange={handleFilterSubmit} value={filterValue}
+            preChildren={<Button variant="outline" onClick={() => navigateToAgentTemplates()}><ClipboardPlus className="size-4" />{t('flow.createFromTemplate')}</Button>}>
             <DropdownMenu>
               <DropdownMenuTrigger data-testid="create-agent" asChild>
-                <Button>
-                  <Plus className="size-[1em]" />
-                </Button>
+                <Button><Plus className="size-4" />{t('common.create')}</Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent data-testid="agent-create-menu">
-                <DropdownMenuItem
-                  justifyBetween={false}
-                  onClick={showCreatingModal}
-                >
-                  <Clipboard />
-                  {t('flow.createFromBlank')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  justifyBetween={false}
-                  onClick={() => navigateToAgentTemplates()}
-                >
-                  <ClipboardPlus />
-                  {t('flow.createFromTemplate')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  data-testid="agent-import-json"
-                  justifyBetween={false}
-                  onClick={handleImportJson}
-                >
-                  <FileInput />
-                  {t('flow.importJsonFile')}
-                </DropdownMenuItem>
+                <DropdownMenuItem justifyBetween={false} onClick={showCreatingModal}><Clipboard />{t('flow.createFromBlank')}</DropdownMenuItem>
+                <DropdownMenuItem justifyBetween={false} onClick={() => navigateToAgentTemplates()}><ClipboardPlus />{t('flow.createFromTemplate')}</DropdownMenuItem>
+                <DropdownMenuItem data-testid="agent-import-json" justifyBetween={false} onClick={handleImportJson}><FileInput />{t('flow.importJsonFile')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </ListFilterBar>
         </header>
-
-        {data.length ? (
-          <>
-            <CardContainer className="flex-1 overflow-auto px-5">
-              {data.map((x) =>
-                x.type === CompilationGroupCategory ? (
-                  <CompilationTemplateCard
-                    key={x.id}
-                    data={x}
-                    onClick={handleEditCompilation(x.id)}
-                    onDelete={handleDeleteCompilation}
-                  />
-                ) : (
-                  <AgentCard
-                    key={x.id}
-                    data={x}
-                    showAgentRenameModal={showAgentRenameModal}
-                  />
-                ),
-              )}
-            </CardContainer>
-
-            <footer className="mt-4 px-5 pb-5">
-              <RAGFlowPagination
-                {...pick(pagination, 'current', 'pageSize')}
-                total={pagination.total}
-                onChange={handlePageChange}
-              />
-            </footer>
-          </>
-        ) : searchString ? (
-          <div className="flex-1 flex items-center justify-center">
-            <EmptyAppCard
-              showIcon
-              size="large"
-              className="w-[480px] p-14"
-              isSearch
-              type={EmptyCardType.Agent}
-              onClick={() => showCreatingModal()}
-            />
-          </div>
-        ) : listLoading ? null : (
-          <div className="flex-1 flex items-center justify-center">
-            <EmptyAppCard
-              showIcon
-              size="large"
-              className="w-[480px] p-14 !cursor-default"
-              type={EmptyCardType.Agent}
-              tabIndex={-1}
-              // onClick={() => showCreatingModal()}
-            >
-              <ul className="flex flex-col gap-y-5 text-text-secondary text-sm pt-5">
-                <li data-testid="agents-empty-create">
-                  <Button
-                    variant="static"
-                    size="auto"
-                    onClick={showCreatingModal}
-                  >
-                    <Clipboard className="size-[1em]" />
-                    {t('flow.createFromBlank')}
-                  </Button>
-                </li>
-
-                <li>
-                  <Button
-                    asLink
-                    variant="static"
-                    size="auto"
-                    to={Routes.AgentTemplates}
-                  >
-                    <ClipboardPlus className="size-[1em]" />
-                    {t('flow.createFromTemplate')}
-                  </Button>
-                </li>
-
-                <li>
-                  <Button
-                    variant="static"
-                    size="auto"
-                    onClick={handleImportJson}
-                  >
-                    <FileInput className="size-[1em]" />
-                    {t('flow.importJsonFile')}
-                  </Button>
-                </li>
-              </ul>
-            </EmptyAppCard>
-          </div>
-        )}
-      </article>
+        <WorkspaceTemplates title={t('workspace.agentStarterTitle', { defaultValue: 'Agent templates' })}
+          description={t('workspace.agentStarterDescription', { defaultValue: 'Start from a working workflow and connect your data in its setup form.' })}
+          cards={featuredTemplates} />
+        <WorkspaceCollection title={t('workspace.yourAgents', { defaultValue: 'Your agents' })}>
+          {data?.length ? (
+            <>
+              <CardContainer>
+                {data.map((x) => x.type === CompilationGroupCategory
+                  ? <CompilationTemplateCard key={x.id} data={x} onClick={handleEditCompilation(x.id)} onDelete={handleDeleteCompilation} />
+                  : <AgentCard key={x.id} data={x} showAgentRenameModal={showAgentRenameModal} />)}
+              </CardContainer>
+              <footer><RAGFlowPagination {...pick(pagination, 'current', 'pageSize')} total={pagination.total} onChange={handlePageChange} /></footer>
+            </>
+          ) : listLoading ? <WorkspaceCollectionLoading /> : (
+            <WorkspaceCollectionEmpty searching={Boolean(searchString)} title={t('workspace.noAgents', { defaultValue: 'No agents yet' })}
+              createLabel={t('flow.createFromBlank')} onCreate={showCreatingModal} testId="agents-empty-create" />
+          )}
+        </WorkspaceCollection>
+      </WorkspaceListPage>
 
       {agentRenameVisible && (
         <RenameDialog

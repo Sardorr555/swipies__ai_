@@ -250,6 +250,174 @@ export default {
           description: "Connect a reachable Ollama endpoint and manage its available models.",
         },
       },
+      starterTitle: "Ready-to-use templates",
+      starterDescription: "Select a starting point and customize its settings before saving.",
+      createOrTemplate: "Start with a template or create your own.",
+      yourDatasets: "Your datasets",
+      noDatasets: "No datasets yet",
+      yourChats: "Your chat apps",
+      noChats: "No chat apps yet",
+      yourSearches: "Your search apps",
+      noSearches: "No search apps yet",
+      yourMemories: "Your memories",
+      noMemories: "No memories yet",
+      yourFiles: "Your files",
+      yourAgents: "Your agents",
+      noAgents: "No agents yet",
+      agentStarterTitle: "Agent templates",
+      agentStarterDescription: "Start with an existing workflow, then connect your own data in the setup form.",
+      starters: {
+        home: {
+          documents: {
+            title: "Build a knowledge base",
+            description: "Prepare a dataset for company documents and reference materials.",
+            details: "Dataset · documents",
+          },
+          support: {
+            title: "Customer support assistant",
+            description: "Start a chat assistant that answers questions using your own knowledge.",
+            details: "Chat · support",
+          },
+          agents: {
+            title: "Automate a workflow",
+            description: "Browse working agent templates and connect the data they need.",
+            details: "Agent templates",
+          },
+          knowledge: {
+            title: "Search your knowledge",
+            description: "Create a search app for retrieving relevant information from datasets.",
+            details: "Search · knowledge",
+          },
+          preferences: {
+            title: "Remember user preferences",
+            description: "Create memory for persistent facts and preferences.",
+            details: "Memory · semantic",
+          },
+          files: {
+            title: "Organize project files",
+            description: "Create a folder to manage documents before linking them to datasets.",
+            details: "Files · folder",
+          },
+        },
+        dataset: {
+          documents: {
+            title: "Company documents",
+            description: "Create a knowledge base for guides, policies, PDFs and business documents.",
+            details: "General document parser",
+          },
+          faq: {
+            title: "FAQ knowledge base",
+            description: "Use question-and-answer documents for support and frequently asked questions.",
+            details: "Q&A parser",
+          },
+          products: {
+            title: "Product catalog",
+            description: "Prepare structured tables of products, descriptions and prices.",
+            details: "Table parser",
+          },
+          website: {
+            title: "Website knowledge",
+            description: "Import pages from a website using the existing crawler and review its scope.",
+            details: "Website import",
+          },
+        },
+        chat: {
+          support: {
+            title: "Customer support",
+            description: "Answer customer questions clearly and escalate unresolved issues.",
+            details: "Support instructions",
+            instruction: "Provide concise, empathetic support. Use the supplied knowledge to answer factual questions. When information is missing, ask a clarifying question or explain what needs escalation.",
+            prologue: "Hello! How can I help you with your question today?",
+          },
+          sales: {
+            title: "Sales assistant",
+            description: "Help customers explore products and choose suitable options.",
+            details: "Sales instructions",
+            instruction: "Ask about the customer's needs and budget. Use available product knowledge to explain relevant options and compare them accurately. Avoid inventing prices or availability.",
+            prologue: "Welcome! Tell me what you are looking for and I will help you explore suitable options.",
+          },
+          research: {
+            title: "Research assistant",
+            description: "Summarize evidence and compare information from source documents.",
+            details: "Research instructions",
+            instruction: "Analyze the available source material, distinguish facts from assumptions, and cite relevant evidence. Explain uncertainties and ask for additional sources when needed.",
+            prologue: "What topic or document would you like to investigate?",
+          },
+          writing: {
+            title: "Writing assistant",
+            description: "Draft and improve text while following provided reference material.",
+            details: "Writing instructions",
+            instruction: "Help draft, revise and structure text. Respect the audience, tone and requirements given by the user, and preserve factual details from available references.",
+            prologue: "What would you like to write or improve today?",
+          },
+        },
+        search: {
+          knowledge: {
+            title: "Knowledge search",
+            description: "Create an internal search app for company policies, guides and reference documents.",
+            details: "Select a dataset after creation",
+          },
+          support: {
+            title: "Support search",
+            description: "Find relevant answers and troubleshooting articles for customer service.",
+            details: "Support documents",
+          },
+          research: {
+            title: "Research search",
+            description: "Search reports, articles and reference documents by topic.",
+            details: "Research datasets",
+          },
+          projects: {
+            title: "Project search",
+            description: "Find project notes, specifications and working documents in a selected dataset.",
+            details: "Project documents",
+          },
+        },
+        memory: {
+          preferences: {
+            title: "User preferences",
+            description: "Store key facts, preferences and persistent context for personalized conversations.",
+            details: "Raw + semantic",
+          },
+          conversations: {
+            title: "Conversation history",
+            description: "Remember significant interactions and events over time.",
+            details: "Raw + episodic",
+          },
+          procedures: {
+            title: "Process knowledge",
+            description: "Retain procedures and repeatable steps for future tasks.",
+            details: "Raw + procedural",
+          },
+          complete: {
+            title: "Comprehensive memory",
+            description: "Combine persistent facts, events and procedures in one memory.",
+            details: "All memory types",
+          },
+        },
+        file: {
+          upload: {
+            title: "Upload documents",
+            description: "Bring files from your device into your current folder.",
+            details: "Choose files",
+          },
+          documents: {
+            title: "Knowledge documents",
+            description: "Create a folder for manuals, FAQs and reference materials.",
+            details: "New folder",
+          },
+          sales: {
+            title: "Sales materials",
+            description: "Create a folder for catalogs, proposals and sales documents.",
+            details: "New folder",
+          },
+          projects: {
+            title: "Project files",
+            description: "Create a folder for specifications, notes and project assets.",
+            details: "New folder",
+          },
+        },
+      },
     },
     header: {
       upgrade: 'Upgrade to Pro',

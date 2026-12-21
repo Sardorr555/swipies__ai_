@@ -24,7 +24,8 @@ export function CreateAgentDialog({
   canvasCategory,
   template,
 }: CreateAgentDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n?.language === 'zh' ? 'zh' : i18n?.language === 'de' ? 'de' : 'en';
 
   const retrievalBindings = useMemo(
     () => (template ? countUnboundRetrieval(template.dsl) : undefined),
@@ -59,6 +60,7 @@ export function CreateAgentDialog({
           onOk={onOk}
           loading={loading}
           showTypeCards={!canvasCategory}
+          initialName={template?.title?.[language] || template?.title?.en}
           retrievalBindings={retrievalBindings}
         ></CreateAgentForm>
       </DialogContent>

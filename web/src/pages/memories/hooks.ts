@@ -280,27 +280,20 @@ export const useRenameMemory = () => {
 
   const onMemoryRenameOk = useCallback(
     async (data: ICreateMemoryProps, callBack?: () => void) => {
-      // let res;
       setLoading(true);
-      if (memory?.id) {
-        try {
-          await updateMemory({
-            // ...memoryDataTemp,
-            name: data.name,
-            id: memory?.id,
-          } as unknown as IMemoryAppDetailProps);
-        } catch (e) {
-          console.error('error', e);
+      try {
+        if (memory?.id) {
+          await updateMemory({ name: data.name, id: memory.id } as IMemoryAppDetailProps);
+        } else {
+          await createMemory(data);
         }
-      } else {
-        await createMemory(data);
+        callBack?.();
+        handleHideModal();
+      } catch (error) {
+        console.error('Could not save memory', error);
+      } finally {
+        setLoading(false);
       }
-      // if (res && !memory?.id) {
-      //   navigateToMemory(res?.id)();
-      // }
-      callBack?.();
-      setLoading(false);
-      handleHideModal();
     },
     [memory, createMemory, handleHideModal, updateMemory],
   );

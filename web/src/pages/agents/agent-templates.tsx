@@ -6,6 +6,7 @@ import { CardContainer } from '@/components/card-container';
 import { AgentCategory } from '@/constants/agent';
 import { IFlowTemplate } from '@/interfaces/database/agent';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { CreateAgentDialog } from './create-agent-dialog';
 import { TemplateCard } from './template-card';
 import { bindUnboundRetrieval } from './template-retrieval-binding';
@@ -20,7 +21,7 @@ export default function AgentTemplates() {
   );
 
   useEffect(() => {
-    setTemplateList(list);
+    setTemplateList(list || []);
   }, [list]);
 
   const {
@@ -38,6 +39,17 @@ export default function AgentTemplates() {
     },
     [showCreatingModal],
   );
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTemplate = searchParams.get('template');
+  useEffect(() => {
+    if (!requestedTemplate || !list?.length) return;
+    const selected = list.find((item) => item.id === requestedTemplate);
+    if (selected) showModal(selected);
+    const next = new URLSearchParams(searchParams);
+    next.delete('template');
+    setSearchParams(next, { replace: true });
+  }, [requestedTemplate, list, searchParams, setSearchParams, showModal]);
 
   const { navigateToAgent } = useNavigatePage();
 

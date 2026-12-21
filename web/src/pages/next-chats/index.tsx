@@ -1,18 +1,17 @@
 import { CardContainer } from '@/components/card-container';
-import { EmptyCardType } from '@/components/empty/constant';
-import { EmptyAppCard } from '@/components/empty/empty';
 import ListFilterBar from '@/components/list-filter-bar';
 import { RenameDialog } from '@/components/rename-dialog';
 import { Button } from '@/components/ui/button';
 import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
-import { Spin } from '@/components/ui/spin';
 import { ListDeletionKey } from '@/constants/list-deletion';
+import { findStarter, WorkspaceStarters, type StarterChoice } from '@/pages/integrations/workspace-starters';
+import { WorkspaceListPage, WorkspaceCollection, WorkspaceCollectionEmpty, WorkspaceCollectionLoading } from '@/pages/integrations/workspace-list';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useFetchChatList } from '@/hooks/use-chat-request';
 import { buildOwnersFilter } from '@/utils/list-filter-util';
 import { pick } from 'lodash';
 import { Plus } from 'lucide-react';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { ChatCard } from './chat-card';
@@ -33,6 +32,7 @@ export default function ChatList() {
     loading,
   } = useFetchChatList();
   const { t } = useTranslation();
+  const [starter, setStarter] = useState<StarterChoice>();
   const { t: tc } = useTranslation('common');
   const owners = [buildOwnersFilter(data?.chats ?? [], undefined, tc('owner'))];
   const {
@@ -65,19 +65,23 @@ export default function ChatList() {
     setFilterValue,
   });
 
-  const handleShowCreateModal = useCallback(() => {
+  const handleShowCreateModal = useCallback((choice?: StarterChoice) => {
+    setStarter(choice);
     showCreateChatModal();
   }, [showCreateChatModal]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const isCreate = searchParams.get('isCreate') === 'true';
+  const starterId = searchParams.get('starter');
   useEffect(() => {
-    if (isCreate) {
-      handleShowCreateModal();
-      searchParams.delete('isCreate');
-      setSearchParams(searchParams);
-    }
-  }, [isCreate, handleShowCreateModal, searchParams, setSearchParams]);
+    if (!isCreate && !starterId) return;
+    const choice = findStarter('chat', starterId, t);
+    if (choice || isCreate) handleShowCreateModal(choice);
+    const next = new URLSearchParams(searchParams);
+    next.delete('isCreate');
+    next.delete('starter');
+    setSearchParams(next, { replace: true });
+  }, [isCreate, starterId, handleShowCreateModal, searchParams, setSearchParams, t]);
 
   const renameDialogProps = useMemo(() => {
     if (chatRenameVisible) {
@@ -92,8 +96,12 @@ export default function ChatList() {
     if (createChatVisible) {
       return {
         hideModal: hideCreateChatModal,
-        onOk: onCreateChatOk,
-        initialName: '',
+        onOk: (name: string) => onCreateChatOk(name, starter ? {
+          description: starter.description,
+          instruction: t('workspace.starters.chat.' + starter.id + '.instruction'),
+          prologue: t('workspace.starters.chat.' + starter.id + '.prologue'),
+        } : undefined),
+        initialName: starter?.title || '',
         loading: createChatLoading,
         title: t('chat.createChat'),
       };
@@ -109,89 +117,36 @@ export default function ChatList() {
     hideCreateChatModal,
     onCreateChatOk,
     createChatLoading,
+    starter,
     t,
   ]);
 
   return (
     <>
-      {loading && !data.chats?.length ? (
-        <article
-          className="size-full flex items-center justify-center"
-          data-testid="chats-list"
-        >
-          <Spin size="large" />
-        </article>
-      ) : data.chats?.length || searchString ? (
-        <article
-          className="size-full min-w-0 flex flex-col"
-          data-testid="chats-list"
-        >
-          <header className="mb-4 min-w-0 px-5 pt-8">
-            <ListFilterBar
-              title={t('chat.chatApps')}
-              icon="chats"
-              onSearchChange={handleInputChange}
-              searchString={searchString}
-              filters={owners}
-              value={filterValue}
-              onChange={handleFilterSubmit}
-            >
-              <Button data-testid="create-chat" onClick={handleShowCreateModal}>
-                <Plus className="size-[1em]" />
-                {t('chat.createChat')}
-              </Button>
-            </ListFilterBar>
-          </header>
-
-          {data.chats?.length ? (
+      <WorkspaceListPage testId="chats-list">
+        <header>
+          <ListFilterBar title={t('chat.chatApps')} icon="chats" onSearchChange={handleInputChange}
+            searchString={searchString} filters={owners} value={filterValue} onChange={handleFilterSubmit}>
+            <Button data-testid="create-chat" onClick={() => handleShowCreateModal()}>
+              <Plus className="size-4" />{t('chat.createChat')}
+            </Button>
+          </ListFilterBar>
+        </header>
+        <WorkspaceStarters section="chat" onSelect={handleShowCreateModal} />
+        <WorkspaceCollection title={t('workspace.yourChats', { defaultValue: 'Your chat apps' })}>
+          {loading && !data?.chats?.length ? <WorkspaceCollectionLoading /> : data?.chats?.length ? (
             <>
-              <CardContainer className="flex-1 overflow-auto px-5">
-                {data.chats.map((x) => (
-                  <ChatCard
-                    key={x.id}
-                    data={x}
-                    showChatRenameModal={showChatRenameModal}
-                  />
-                ))}
+              <CardContainer>
+                {data.chats.map((x) => <ChatCard key={x.id} data={x} showChatRenameModal={showChatRenameModal} />)}
               </CardContainer>
-
-              <footer className="mt-4 px-5 pb-5">
-                <RAGFlowPagination
-                  {...pick(pagination, 'current', 'pageSize')}
-                  total={pagination.total}
-                  onChange={handlePageChange}
-                />
-              </footer>
+              <footer><RAGFlowPagination {...pick(pagination, 'current', 'pageSize')} total={pagination.total} onChange={handlePageChange} /></footer>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center">
-              <EmptyAppCard
-                showIcon
-                size="large"
-                className="w-[480px] p-14"
-                isSearch
-                type={EmptyCardType.Chat}
-                testId="chats-empty-create"
-              />
-            </div>
+            <WorkspaceCollectionEmpty searching={Boolean(searchString)} title={t('workspace.noChats', { defaultValue: 'No chat apps yet' })}
+              createLabel={t('chat.createChat')} onCreate={() => handleShowCreateModal()} testId="chats-empty-create" />
           )}
-        </article>
-      ) : (
-        <article
-          className="size-full flex items-center justify-center"
-          data-testid="chats-list"
-        >
-          <EmptyAppCard
-            showIcon
-            size="large"
-            className="w-[480px] p-14"
-            type={EmptyCardType.Chat}
-            onClick={() => handleShowCreateModal()}
-            testId="chats-empty-create"
-          />
-        </article>
-      )}
-
+        </WorkspaceCollection>
+      </WorkspaceListPage>
       {renameDialogProps && (
         <RenameDialog {...renameDialogProps}></RenameDialog>
       )}

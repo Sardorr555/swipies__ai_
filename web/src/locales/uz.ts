@@ -223,6 +223,174 @@ export default {
           description: "Ulanish mumkin bo‘lgan Ollama serverini ulang va modellarini boshqaring.",
         },
       },
+      starterTitle: "Tayyor shablonlar",
+      starterDescription: "Boshlang‘ich ssenariyni tanlang va saqlashdan oldin sozlamalarni moslang.",
+      createOrTemplate: "Shablondan boshlang yoki o‘zingiz yarating.",
+      yourDatasets: "Datasetlaringiz",
+      noDatasets: "Datasetlar hali yo‘q",
+      yourChats: "Chat ilovalaringiz",
+      noChats: "Chat ilovalari hali yo‘q",
+      yourSearches: "Qidiruv ilovalaringiz",
+      noSearches: "Qidiruv ilovalari hali yo‘q",
+      yourMemories: "Xotiralaringiz",
+      noMemories: "Xotira hali yo‘q",
+      yourFiles: "Fayllaringiz",
+      yourAgents: "Agentlaringiz",
+      noAgents: "Agentlar hali yo‘q",
+      agentStarterTitle: "Agent shablonlari",
+      agentStarterDescription: "Tayyor ish jarayonini tanlang va sozlashda o‘z ma’lumotlaringizni ulang.",
+      starters: {
+        home: {
+          documents: {
+            title: "Bilim bazasini yaratish",
+            description: "Kompaniya hujjatlari va ma’lumotnomalar uchun dataset tayyorlang.",
+            details: "Dataset · hujjatlar",
+          },
+          support: {
+            title: "Mijozlarga yordamchi",
+            description: "Bilim bazangiz asosida savollarga javob beruvchi chat yarating.",
+            details: "Chat · yordam",
+          },
+          agents: {
+            title: "Jarayonni avtomatlashtirish",
+            description: "Tayyor agent shablonlarini oching va kerakli ma’lumotlarni ulang.",
+            details: "Agent shablonlari",
+          },
+          knowledge: {
+            title: "Bilimlarni qidirish",
+            description: "Datasetlardan ma’lumot topish uchun qidiruv ilovasini yarating.",
+            details: "Search · bilimlar",
+          },
+          preferences: {
+            title: "Afzalliklarni eslab qolish",
+            description: "Doimiy faktlar va afzalliklar uchun xotira yarating.",
+            details: "Memory · semantik",
+          },
+          files: {
+            title: "Loyiha fayllarini tartiblash",
+            description: "Hujjatlarni datasetga bog‘lashdan oldin papka yarating.",
+            details: "File · papka",
+          },
+        },
+        dataset: {
+          documents: {
+            title: "Kompaniya hujjatlari",
+            description: "Qo‘llanmalar, qoidalar, PDF va biznes hujjatlari uchun bilim bazasi yarating.",
+            details: "Universal parser",
+          },
+          faq: {
+            title: "Savol-javob bazasi",
+            description: "Yordam va tez-tez beriladigan savollar uchun savol-javob hujjatlaridan foydalaning.",
+            details: "Q&A parser",
+          },
+          products: {
+            title: "Mahsulot katalogi",
+            description: "Mahsulotlar, tavsiflar va narxlar jadvallarini tayyorlang.",
+            details: "Jadval parseri",
+          },
+          website: {
+            title: "Veb-sayt bilimlari",
+            description: "Mavjud krauler yordamida sayt sahifalarini import qiling.",
+            details: "Veb-sayt importi",
+          },
+        },
+        chat: {
+          support: {
+            title: "Mijozlarga yordam",
+            description: "Mijoz savollariga aniq javob bering va hal qilinmagan holatlarni mutaxassisga yo‘naltiring.",
+            details: "Yordam ko‘rsatmalari",
+            instruction: "Qisqa va samimiy javob bering. Faktlar uchun mavjud bilimlardan foydalaning. Ma’lumot yetishmasa, aniqlashtiruvchi savol bering yoki mutaxassis yordami kerakligini ayting.",
+            prologue: "Salom! Bugun qanday yordam bera olaman?",
+          },
+          sales: {
+            title: "Savdo yordamchisi",
+            description: "Mijozlarga mahsulotlarni o‘rganish va mos variantlarni tanlashda yordam bering.",
+            details: "Savdo ko‘rsatmalari",
+            instruction: "Mijoz ehtiyojlari va byudjetini aniqlang. Mavjud mahsulot ma’lumotlari asosida variantlarni tavsiya qiling va solishtiring. Narx yoki mavjudlikni uydirmang.",
+            prologue: "Salom! Nimani qidirayotganingizni ayting, mos variantlarni topishga yordam beraman.",
+          },
+          research: {
+            title: "Tadqiqot yordamchisi",
+            description: "Manba hujjatlaridagi dalillarni umumlashtiring va ma’lumotlarni solishtiring.",
+            details: "Tadqiqot ko‘rsatmalari",
+            instruction: "Mavjud manbalarni tahlil qiling, faktlarni taxminlardan ajrating va tegishli dalillarga havola qiling. Noaniqlikni tushuntiring.",
+            prologue: "Qaysi mavzu yoki hujjatni o‘rganmoqchisiz?",
+          },
+          writing: {
+            title: "Matn yordamchisi",
+            description: "Berilgan ma’lumotlar asosida matn yozing va tahrirlang.",
+            details: "Matn yozish ko‘rsatmalari",
+            instruction: "Matn yaratish, tahrirlash va tuzilishini yaxshilashga yordam bering. Auditoriya, uslub va foydalanuvchi talablarini hisobga oling, mavjud manbalardagi faktlarni saqlang.",
+            prologue: "Bugun qanday matn yozishni yoki yaxshilashni xohlaysiz?",
+          },
+        },
+        search: {
+          knowledge: {
+            title: "Bilimlarni qidirish",
+            description: "Kompaniya qoidalari, qo‘llanmalar va ma’lumotnomalar bo‘yicha ichki qidiruv yarating.",
+            details: "Yaratgandan so‘ng dataset tanlang",
+          },
+          support: {
+            title: "Yordam qidiruvi",
+            description: "Mijozlarga xizmat ko‘rsatishda javoblar va muammo yechimlarini toping.",
+            details: "Yordam hujjatlari",
+          },
+          research: {
+            title: "Tadqiqot qidiruvi",
+            description: "Hisobot, maqola va mavzuli hujjatlarni qidiring.",
+            details: "Tadqiqot datasetlari",
+          },
+          projects: {
+            title: "Loyiha qidiruvi",
+            description: "Tanlangan datasetdan loyiha qaydlari va hujjatlarini toping.",
+            details: "Loyiha hujjatlari",
+          },
+        },
+        memory: {
+          preferences: {
+            title: "Foydalanuvchi afzalliklari",
+            description: "Shaxsiy suhbatlar uchun muhim faktlar, afzalliklar va doimiy kontekstni saqlang.",
+            details: "Raw + Semantic",
+          },
+          conversations: {
+            title: "Suhbat tarixi",
+            description: "Vaqt davomida muhim muloqot va voqealarni eslab qoling.",
+            details: "Raw + Episodic",
+          },
+          procedures: {
+            title: "Jarayon bilimlari",
+            description: "Kelgusi vazifalar uchun takrorlanuvchi jarayon va qadamlarni saqlang.",
+            details: "Raw + Procedural",
+          },
+          complete: {
+            title: "To‘liq xotira",
+            description: "Doimiy faktlar, voqealar va jarayonlarni bir xotirada birlashtiring.",
+            details: "Barcha xotira turlari",
+          },
+        },
+        file: {
+          upload: {
+            title: "Hujjatlarni yuklash",
+            description: "Qurilmangizdagi fayllarni joriy papkaga qo‘shing.",
+            details: "Fayllarni tanlash",
+          },
+          documents: {
+            title: "Bilim bazasi hujjatlari",
+            description: "Qo‘llanmalar, FAQ va ma’lumotnomalar uchun papka yarating.",
+            details: "Yangi papka",
+          },
+          sales: {
+            title: "Savdo materiallari",
+            description: "Kataloglar, takliflar va savdo hujjatlari uchun papka yarating.",
+            details: "Yangi papka",
+          },
+          projects: {
+            title: "Loyiha fayllari",
+            description: "Texnik topshiriqlar, qaydlar va loyiha fayllari uchun papka yarating.",
+            details: "Yangi papka",
+          },
+        },
+      },
     },
     header: {
       upgrade: 'Pro tarifiga o‘tish',

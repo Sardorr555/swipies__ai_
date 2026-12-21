@@ -27,6 +27,7 @@ import { RetrievalBindingCount } from './template-retrieval-binding';
 export type CreateAgentFormProps = IModalProps<any> & {
   loading?: boolean;
   showTypeCards?: boolean;
+  initialName?: string;
   // Templates may ship retrieval steps without any dataset/memory bound. When
   // set, the form asks the user to bind them before creating the agent, so
   // the canvas never ends up with a retrieval that fails at runtime.
@@ -99,6 +100,7 @@ export function CreateAgentForm({
   onOk,
   loading,
   showTypeCards = false,
+  initialName = '',
   retrievalBindings,
 }: CreateAgentFormProps) {
   const { t } = useTranslation();
@@ -106,7 +108,7 @@ export function CreateAgentForm({
 
   const form = useForm<FormSchemaType>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { name: '', type: FlowType.Agent },
+    defaultValues: { name: initialName, type: FlowType.Agent },
   });
 
   const selectedType = useWatch({ control: form.control, name: 'type' });

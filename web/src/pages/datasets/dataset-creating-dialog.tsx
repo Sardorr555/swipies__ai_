@@ -68,7 +68,7 @@ import { cn } from '@/lib/utils';
 
 const FormId = 'dataset-creating-form';
 
-export function InputForm({ onOk }: IModalProps<any>) {
+export function InputForm({ onOk, initialName = '', initialParser }: IModalProps<any> & { initialName?: string; initialParser?: string }) {
   const { t } = useTranslation();
   const defaultModelDictionary = useFetchDefaultModelDictionary(true);
   const ChunkMethodName = pickByBackend<'parser_id' | 'chunk_method'>({
@@ -120,9 +120,9 @@ export function InputForm({ onOk }: IModalProps<any>) {
   const form = useForm<z.infer<typeof FormSchema>>({
     resolver: zodResolver(FormSchema),
     defaultValues: {
-      name: '',
+      name: initialName,
       parseType: ParseType.BuiltIn,
-      [ChunkMethodName]: '',
+      [ChunkMethodName]: ChunkMethodName === 'chunk_method' ? initialParser || '' : '',
       embedding_model: defaultModelDictionary?.embd_id,
     },
   });
@@ -199,7 +199,9 @@ export function InputForm({ onOk }: IModalProps<any>) {
 export function WebsiteInputForm({
   onClose,
   onImportStart,
+  initialName = '',
 }: {
+  initialName?: string;
   onClose?: () => void;
   onImportStart?: () => void;
 }) {
@@ -212,7 +214,7 @@ export function WebsiteInputForm({
   const [crawlMode, setCrawlMode] = useState('website');
   const [maxPages, setMaxPages] = useState(50);
   const [maxDepth, setMaxDepth] = useState(2);
-  const [delay, setDelay] = useState(0.5);
+  const delay = 0.5;
   const [respectRobots, setRespectRobots] = useState(false);
 
   // Advanced toggles
@@ -245,7 +247,7 @@ export function WebsiteInputForm({
   const form = useForm<z.infer<typeof WebsiteSchema>>({
     resolver: zodResolver(WebsiteSchema),
     defaultValues: {
-      name: '',
+      name: initialName,
       embedding_model: defaultModelDictionary?.embd_id || '',
     },
   });
@@ -726,6 +728,8 @@ export function WebsiteInputForm({
 
 export interface DatasetCreatingDialogProps extends IModalProps<any> {
   initialMode?: 'standard' | 'website';
+  initialName?: string;
+  initialParser?: string;
 }
 
 export function DatasetCreatingDialog({
@@ -733,6 +737,8 @@ export function DatasetCreatingDialog({
   onOk,
   loading,
   initialMode = 'standard',
+  initialName,
+  initialParser,
 }: DatasetCreatingDialogProps) {
   const { t } = useTranslation();
   const [creationMode, setCreationMode] = useState<'standard' | 'website'>(initialMode);
@@ -792,7 +798,7 @@ export function DatasetCreatingDialog({
 
         {creationMode === 'standard' ? (
           <>
-            <InputForm onOk={onOk} />
+            <InputForm onOk={onOk} initialName={initialName} initialParser={initialParser} />
             <DialogFooter>
               <ButtonLoading type="submit" form={FormId} loading={loading}>
                 {t('common.save')}
@@ -802,6 +808,7 @@ export function DatasetCreatingDialog({
         ) : (
           <WebsiteInputForm
             onClose={hideModal}
+            initialName={initialName}
             onImportStart={() => setHasStartedImport(true)}
           />
         )}

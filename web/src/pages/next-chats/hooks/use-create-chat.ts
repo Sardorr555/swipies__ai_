@@ -50,8 +50,19 @@ export const useCreateChatDialog = () => {
   );
 
   const onCreateChatOk = useCallback(
-    async (name: string) => {
-      const ret = await createChat({ ...InitialData, name });
+    async (name: string, preset?: { description: string; instruction: string; prologue: string }) => {
+      const ret = await createChat({
+        ...InitialData,
+        name,
+        ...(preset ? {
+          description: preset.description,
+          prompt_config: {
+            ...InitialData.prompt_config,
+            system: InitialData.prompt_config.system + '\n\n' + preset.instruction,
+            prologue: preset.prologue,
+          },
+        } : {}),
+      });
       if (ret === 0) {
         hideCreateChatModal();
       }

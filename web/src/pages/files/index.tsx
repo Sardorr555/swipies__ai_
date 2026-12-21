@@ -10,6 +10,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ListDeletionKey } from '@/constants/list-deletion';
+import { findStarter, WorkspaceStarters, type StarterChoice } from '@/pages/integrations/workspace-starters';
+import { WorkspaceListPage, WorkspaceCollection } from '@/pages/integrations/workspace-list';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useClearSelectionOnPageChange } from '@/hooks/logic-hooks/use-clear-selection-on-page-change';
 import { useRowSelection } from '@/hooks/logic-hooks/use-row-selection';
@@ -32,6 +36,7 @@ import { useHandleUploadFile } from './use-upload-file';
 
 export default function Files() {
   const { t } = useTranslation();
+  const [folderName, setFolderName] = useState('');
   const {
     fileUploadVisible,
     hideFileUploadModal,
@@ -97,6 +102,25 @@ export default function Files() {
 
   const breadcrumbItems = useSelectBreadcrumbItems();
 
+  const openFolder = useCallback((name = '') => {
+    setFolderName(name);
+    showFolderCreateModal();
+  }, [showFolderCreateModal]);
+  const openStarter = useCallback((choice: StarterChoice) => {
+    if (choice.id === 'upload') showFileUploadModal();
+    else openFolder(choice.title);
+  }, [showFileUploadModal, openFolder]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const starterId = searchParams.get('starter');
+  useEffect(() => {
+    if (!starterId) return;
+    const choice = findStarter('file', starterId, t);
+    if (choice) openStarter(choice);
+    const next = new URLSearchParams(searchParams);
+    next.delete('starter');
+    setSearchParams(next, { replace: true });
+  }, [starterId, t, searchParams, setSearchParams, openStarter]);
+
   const leftPanel = (
     <div>
       {breadcrumbItems.length > 0 ? (
@@ -108,11 +132,9 @@ export default function Files() {
   );
 
   return (
-    <article
-      className="size-full min-w-0 flex flex-col"
-      data-testid="files-list"
-    >
-      <header className="mb-4 min-w-0 px-5 pt-8">
+    <>
+    <WorkspaceListPage testId="files-list">
+      <header>
         <ListFilterBar
           leftPanel={leftPanel}
           searchString={searchString}
@@ -132,7 +154,7 @@ export default function Files() {
                 {t('fileManager.uploadFile')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={showFolderCreateModal}>
+              <DropdownMenuItem onClick={() => openFolder()}>
                 {t('fileManager.newFolder')}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -144,7 +166,8 @@ export default function Files() {
         )}
       </header>
 
-      <div className="flex-1 px-5 flex flex-col overflow-hidden">
+      <WorkspaceStarters section="file" onSelect={openStarter} />
+      <WorkspaceCollection title={t('workspace.yourFiles', { defaultValue: 'Your files' })}>
         <FilesTable
           files={files}
           total={total}
@@ -156,7 +179,8 @@ export default function Files() {
           showMoveFileModal={showMoveFileModal}
           connectKnowledgeModal={connectKnowledgeModal}
         />
-      </div>
+      </WorkspaceCollection>
+    </WorkspaceListPage>
 
       {fileUploadVisible && (
         <FileUploadDialog
@@ -169,6 +193,7 @@ export default function Files() {
         <CreateFolderDialog
           loading={folderCreateLoading}
           visible={folderCreateModalVisible}
+          initialName={folderName}
           hideModal={hideFolderCreateModal}
           onOk={onFolderCreateOk}
         ></CreateFolderDialog>
@@ -180,6 +205,6 @@ export default function Files() {
           loading={moveFileLoading}
         ></MoveDialog>
       )}
-    </article>
+    </>
   );
 }

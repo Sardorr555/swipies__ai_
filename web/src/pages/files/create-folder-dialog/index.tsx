@@ -15,7 +15,8 @@ export function CreateFolderDialog({
   hideModal,
   onOk,
   loading,
-}: IModalProps<any>) {
+  initialName,
+}: IModalProps<any> & { initialName?: string }) {
   const { t } = useTranslation();
 
   return (
@@ -24,7 +25,7 @@ export function CreateFolderDialog({
         <DialogHeader>
           <DialogTitle>{t('fileManager.newFolder')}</DialogTitle>
         </DialogHeader>
-        <CreateFolderForm hideModal={hideModal} onOk={onOk}></CreateFolderForm>
+        <CreateFolderForm hideModal={hideModal} onOk={onOk} initialName={initialName}></CreateFolderForm>
         <DialogFooter>
           <ButtonLoading type="submit" form={TagRenameId} loading={loading}>
             {t('common.save')}

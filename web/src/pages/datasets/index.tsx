@@ -1,12 +1,12 @@
 import { CardContainer } from '@/components/card-container';
-import { EmptyCardType } from '@/components/empty/constant';
-import { EmptyAppCard } from '@/components/empty/empty';
 import ListFilterBar from '@/components/list-filter-bar';
 import { RenameDialog } from '@/components/rename-dialog';
 import { Button } from '@/components/ui/button';
 import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
-import { Spin } from '@/components/ui/spin';
 import { ListDeletionKey } from '@/constants/list-deletion';
+import { DocumentParserType } from '@/constants/knowledge';
+import { findStarter, WorkspaceStarters, type StarterChoice } from '@/pages/integrations/workspace-starters';
+import { WorkspaceListPage, WorkspaceCollection, WorkspaceCollectionEmpty, WorkspaceCollectionLoading } from '@/pages/integrations/workspace-list';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { useFetchNextKnowledgeListByPage } from '@/hooks/use-knowledge-request';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,6 +30,7 @@ import { useSelectOwners } from './use-select-owners';
 export default function Datasets() {
   const { t } = useTranslation();
   const [creationMode, setCreationMode] = useState<'standard' | 'website'>('standard');
+  const [starter, setStarter] = useState<StarterChoice>();
   const {
     visible,
     hideModal,
@@ -76,132 +77,80 @@ export default function Datasets() {
     filterValue,
     setFilterValue,
   });
+  const openCreate = useCallback((mode: 'standard' | 'website' = 'standard', choice?: StarterChoice) => {
+    setCreationMode(mode);
+    setStarter(choice);
+    showModal();
+  }, [showModal]);
+  const openStarter = useCallback((choice: StarterChoice) => {
+    openCreate(choice.id === 'website' ? 'website' : 'standard', choice);
+  }, [openCreate]);
+
   const [searchUrl, setSearchUrl] = useSearchParams();
   const isCreate = searchUrl.get('isCreate') === 'true';
+  const starterId = searchUrl.get('starter');
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (isCreate) {
-      queryClient.invalidateQueries({ queryKey: ['tenantInfo'] });
-      showModal();
-      searchUrl.delete('isCreate');
-      setSearchUrl(searchUrl);
-    }
-  }, [isCreate, showModal, searchUrl, setSearchUrl, queryClient]);
+    if (!isCreate && !starterId) return;
+    const choice = findStarter('dataset', starterId, t);
+    queryClient.invalidateQueries({ queryKey: ['tenantInfo'] });
+    if (choice) openStarter(choice);
+    else if (isCreate) openCreate();
+    const next = new URLSearchParams(searchUrl);
+    next.delete('isCreate');
+    next.delete('starter');
+    setSearchUrl(next, { replace: true });
+  }, [isCreate, starterId, openCreate, openStarter, searchUrl, setSearchUrl, queryClient, t]);
+
+  const parser = starter?.id === 'faq' ? DocumentParserType.Qa :
+    starter?.id === 'products' ? DocumentParserType.Table :
+    starter?.id === 'documents' ? DocumentParserType.Naive : undefined;
 
   return (
     <>
-      {loading && !kbs?.length ? (
-        <article
-          className="size-full flex items-center justify-center"
-          data-testid="datasets-list"
-        >
-          <Spin size="large" />
-        </article>
-      ) : kbs?.length || searchString ? (
-        <article
-          className="size-full min-w-0 flex flex-col"
-          data-testid="datasets-list"
-        >
-          <header className="mb-4 min-w-0 px-5 pt-8">
-            <ListFilterBar
-              title={t('header.dataset')}
-              searchString={searchString}
-              onSearchChange={handleInputChange}
-              value={filterValue}
-              filters={owners}
-              onChange={handleFilterSubmit}
-              icon={'datasets'}
-            >
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button className="flex items-center gap-1.5">
-                    <Plus className="size-[1em]" />
-                    {t('knowledgeList.createKnowledgeBase')}
-                    <ChevronDown className="w-3.5 h-3.5 opacity-70 ml-0.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setCreationMode('standard');
-                      showModal();
-                    }}
-                    className="flex items-center gap-2 cursor-pointer"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>{t('knowledgeList.standardDataset', 'Стандартный датасет')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setCreationMode('website');
-                      showModal();
-                    }}
-                    className="flex items-center gap-2 cursor-pointer"
-                  >
-                    <Globe className="w-4 h-4 text-blue-500" />
-                    <span>{t('knowledgeList.fromWebsite', 'Спарсить сайт и создать')}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </ListFilterBar>
-          </header>
-
-          {kbs?.length ? (
+      <WorkspaceListPage testId="datasets-list">
+        <header>
+          <ListFilterBar title={t('header.dataset')} searchString={searchString}
+            onSearchChange={handleInputChange} value={filterValue} filters={owners}
+            onChange={handleFilterSubmit} icon="datasets">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="flex items-center gap-1.5">
+                  <Plus className="size-4" />{t('knowledgeList.createKnowledgeBase')}<ChevronDown className="size-3.5 opacity-70" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={() => openCreate('standard')} className="flex gap-2">
+                  <FileText className="size-4" />{t('knowledgeList.standardDataset', 'Standard dataset')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => openCreate('website')} className="flex gap-2">
+                  <Globe className="size-4" />{t('knowledgeList.fromWebsite', 'Import website')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </ListFilterBar>
+        </header>
+        <WorkspaceStarters section="dataset" onSelect={openStarter} />
+        <WorkspaceCollection title={t('workspace.yourDatasets', { defaultValue: 'Your datasets' })}>
+          {loading && !kbs?.length ? <WorkspaceCollectionLoading /> : kbs?.length ? (
             <>
-              <CardContainer className="flex-1 overflow-auto px-5">
-                {kbs.map((dataset) => (
-                  <DatasetCard
-                    dataset={dataset}
-                    key={dataset.id}
-                    showDatasetRenameModal={showDatasetRenameModal}
-                  />
-                ))}
+              <CardContainer>
+                {kbs.map((dataset) => <DatasetCard key={dataset.id} dataset={dataset} showDatasetRenameModal={showDatasetRenameModal} />)}
               </CardContainer>
-
-              <footer className="mt-4 px-5 pb-5">
-                <RAGFlowPagination
-                  {...pick(pagination, 'current', 'pageSize')}
-                  total={total_datasets}
-                  onChange={handlePageChange}
-                />
-              </footer>
+              <footer><RAGFlowPagination {...pick(pagination, 'current', 'pageSize')} total={total_datasets} onChange={handlePageChange} /></footer>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center">
-              <EmptyAppCard
-                showIcon
-                size="large"
-                className="w-[480px] p-14"
-                isSearch
-                type={EmptyCardType.Dataset}
-                onClick={() => {
-                  setCreationMode('standard');
-                  showModal();
-                }}
-              />
-            </div>
+            <WorkspaceCollectionEmpty searching={Boolean(searchString)}
+              title={t('workspace.noDatasets', { defaultValue: 'No datasets yet' })}
+              createLabel={t('knowledgeList.createKnowledgeBase')} onCreate={() => openCreate()} />
           )}
-        </article>
-      ) : (
-        <article
-          className="size-full flex items-center justify-center"
-          data-testid="datasets-list"
-        >
-          <EmptyAppCard
-            showIcon
-            size="large"
-            className="w-[480px] p-14"
-            type={EmptyCardType.Dataset}
-            onClick={() => {
-              setCreationMode('standard');
-              showModal();
-            }}
-          />
-        </article>
-      )}
+        </WorkspaceCollection>
+      </WorkspaceListPage>
       {visible && (
         <DatasetCreatingDialog
           initialMode={creationMode}
+          initialName={starter?.title}
+          initialParser={parser}
           hideModal={hideModal}
           onOk={onCreateOk}
           loading={creatingLoading}

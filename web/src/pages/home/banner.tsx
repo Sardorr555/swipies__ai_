@@ -44,7 +44,7 @@ export function NextBanner() {
   const { t, i18n } = useTranslation();
   return (
     <h1
-      className="text-5xl leading-normal text-left"
+      className="text-3xl leading-normal text-left text-balance sm:text-4xl lg:text-5xl"
       dir={i18n.language?.startsWith('ar') ? 'rtl' : 'ltr'}
     >
       <span className="font-semibold text-text-primary">

@@ -17,7 +17,7 @@ import { TagRenameId } from '@/constants/knowledge';
 import { IModalProps } from '@/interfaces/common';
 import { useTranslation } from 'react-i18next';
 
-export function CreateFolderForm({ hideModal, onOk }: IModalProps<any>) {
+export function CreateFolderForm({ hideModal, onOk, initialName = '' }: IModalProps<any> & { initialName?: string }) {
   const { t } = useTranslation();
   const FormSchema = z.object({
     name: z
@@ -33,7 +33,7 @@ export function CreateFolderForm({ hideModal, onOk }: IModalProps<any>) {
 
   const form = useForm<z.infer<typeof FormSchema>>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { name: '' },
+    defaultValues: { name: initialName },
   });
 
   async function onSubmit(data: z.infer<typeof FormSchema>) {

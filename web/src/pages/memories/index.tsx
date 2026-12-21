@@ -1,10 +1,11 @@
 import { CardContainer } from '@/components/card-container';
-import { EmptyCardType } from '@/components/empty/constant';
-import { EmptyAppCard } from '@/components/empty/empty';
 import ListFilterBar from '@/components/list-filter-bar';
 import { Button } from '@/components/ui/button';
 import { RAGFlowPagination } from '@/components/ui/ragflow-pagination';
 import { ListDeletionKey } from '@/constants/list-deletion';
+import { findStarter, WorkspaceStarters, type StarterChoice } from '@/pages/integrations/workspace-starters';
+import { WorkspaceListPage, WorkspaceCollection, WorkspaceCollectionEmpty, WorkspaceCollectionLoading } from '@/pages/integrations/workspace-list';
+import { useTranslation } from 'react-i18next';
 import { useTranslate } from '@/hooks/common-hooks';
 import { useGoToPreviousPageOnEmpty } from '@/hooks/logic-hooks';
 import { pick } from 'lodash';
@@ -12,7 +13,7 @@ import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AddOrEditModal } from './add-or-edit-modal';
-import { defaultMemoryFields } from './constants';
+import { defaultMemoryFields, MemoryType } from './constants';
 import { useFetchMemoryList, useRenameMemory, useSelectFilters } from './hooks';
 import { ICreateMemoryProps, IMemory } from './interface';
 import { MemoryCard } from './memory-card';
@@ -20,6 +21,7 @@ import { MemoryCard } from './memory-card';
 export default function MemoryList() {
   // const { data } = useFetchFlowList();
   const { t } = useTranslate('memories');
+  const { t: translate } = useTranslation();
   const [addOrEditType, setAddOrEditType] = useState<'add' | 'edit'>('add');
   // const [isEdit, setIsEdit] = useState(false);
   const {
@@ -40,7 +42,7 @@ export default function MemoryList() {
     openCreateModal,
     showMemoryRenameModal,
     hideMemoryModal,
-    searchRenameLoading,
+    memoryRenameLoading,
     onMemoryRenameOk,
     initialMemory,
   } = useRenameMemory();
@@ -50,10 +52,19 @@ export default function MemoryList() {
       refetchList();
     });
   };
-  const openCreateModalFun = useCallback(() => {
-    // setIsEdit(false);
+  const openCreateModalFun = useCallback((choice?: StarterChoice) => {
     setAddOrEditType('add');
-    showMemoryRenameModal(defaultMemoryFields as unknown as IMemory);
+    const types: Record<string, MemoryType[]> = {
+      preferences: [MemoryType.Raw, MemoryType.Semantic],
+      conversations: [MemoryType.Raw, MemoryType.Episodic],
+      procedures: [MemoryType.Raw, MemoryType.Procedural],
+      complete: [MemoryType.Raw, MemoryType.Semantic, MemoryType.Episodic, MemoryType.Procedural],
+    };
+    showMemoryRenameModal({
+      ...defaultMemoryFields,
+      name: choice?.title || '',
+      memory_type: choice ? types[choice.id] || defaultMemoryFields.memory_type : defaultMemoryFields.memory_type,
+    } as IMemory);
   }, [showMemoryRenameModal]);
   const handlePageChange = useCallback(
     (page: number, pageSize?: number) => {
@@ -72,101 +83,50 @@ export default function MemoryList() {
   const [searchUrl, setMemoryUrl] = useSearchParams();
   const { filters } = useSelectFilters();
   const isCreate = searchUrl.get('isCreate') === 'true';
+  const starterId = searchUrl.get('starter');
   useEffect(() => {
-    if (isCreate) {
-      openCreateModalFun();
-      searchUrl.delete('isCreate');
-      setMemoryUrl(searchUrl);
-    }
-  }, [isCreate, openCreateModalFun, searchUrl, setMemoryUrl]);
+    if (!isCreate && !starterId) return;
+    const choice = findStarter('memory', starterId, translate);
+    if (choice || isCreate) openCreateModalFun(choice);
+    const next = new URLSearchParams(searchUrl);
+    next.delete('isCreate');
+    next.delete('starter');
+    setMemoryUrl(next, { replace: true });
+  }, [isCreate, starterId, openCreateModalFun, searchUrl, setMemoryUrl, translate]);
 
   return (
     <>
-      {list?.data?.memory_list?.length || searchString ? (
-        <article
-          className="size-full min-w-0 flex flex-col"
-          data-testid="memory-list"
-        >
-          <header className="mb-4 min-w-0 px-5 pt-8">
-            <ListFilterBar
-              icon="memory"
-              title={t('memory')}
-              onSearchChange={handleInputChange}
-              searchString={searchString}
-              filters={filters}
-              onChange={handleFilterSubmit}
-              value={filterValue}
-            >
-              <Button onClick={() => openCreateModalFun()}>
-                <Plus className="size-[1em]" />
-                {t('createMemory')}
-              </Button>
-            </ListFilterBar>
-          </header>
-
-          {list?.data?.memory_list?.length ? (
+      <WorkspaceListPage testId="memory-list">
+        <header>
+          <ListFilterBar icon="memory" title={t('memory')} searchString={searchString}
+            onSearchChange={handleInputChange} value={filterValue} filters={filters} onChange={handleFilterSubmit}>
+            <Button onClick={() => openCreateModalFun()}><Plus className="size-4" />{t('createMemory')}</Button>
+          </ListFilterBar>
+        </header>
+        <WorkspaceStarters section="memory" onSelect={openCreateModalFun} />
+        <WorkspaceCollection title={translate('workspace.yourMemories', { defaultValue: 'Your memories' })}>
+          {isLoading && !list?.data?.memory_list?.length ? <WorkspaceCollectionLoading /> : list?.data?.memory_list?.length ? (
             <>
-              <CardContainer className="flex-1 overflow-auto px-5">
-                {list?.data.memory_list.map((x) => (
-                  <MemoryCard
-                    key={x.id}
-                    data={x}
-                    showMemoryRenameModal={() => {
-                      setAddOrEditType('edit');
-                      showMemoryRenameModal(x);
-                    }}
-                  />
-                ))}
+              <CardContainer>
+                {list.data.memory_list.map((x) => <MemoryCard key={x.id} data={x} showMemoryRenameModal={() => {
+                  setAddOrEditType('edit');
+                  showMemoryRenameModal(x);
+                }} />)}
               </CardContainer>
-
-              <footer className="mt-4 px-5 pb-5">
-                <RAGFlowPagination
-                  {...pick(pagination, 'current', 'pageSize')}
-                  total={list?.data.total_count}
-                  onChange={handlePageChange}
-                />
-              </footer>
+              <footer><RAGFlowPagination {...pick(pagination, 'current', 'pageSize')} total={list.data.total_count} onChange={handlePageChange} /></footer>
             </>
           ) : (
-            <div className="flex flex-1 items-center justify-center px-5">
-              <EmptyAppCard
-                showIcon
-                size="large"
-                isSearch
-                type={EmptyCardType.Memory}
-                onClick={() => openCreateModalFun()}
-              />
-            </div>
+            <WorkspaceCollectionEmpty searching={Boolean(searchString)} title={translate('workspace.noMemories', { defaultValue: 'No memories yet' })}
+              createLabel={t('createMemory')} onCreate={() => openCreateModalFun()} />
           )}
-        </article>
-      ) : (
-        <article
-          className="size-full min-w-0 flex items-center justify-center px-5"
-          data-testid="memory-list"
-        >
-          <EmptyAppCard
-            showIcon
-            size="large"
-            type={EmptyCardType.Memory}
-            onClick={() => openCreateModalFun()}
-          />
-        </article>
-      )}
-      {/* {openCreateModal && (
-        <RenameDialog
-          hideModal={hideMemoryRenameModal}
-          onOk={onMemoryRenameConfirm}
-          initialName={initialMemoryName}
-          loading={searchRenameLoading}
-          title={<HomeIcon name="memory" width={'24'} />}
-        ></RenameDialog>
-      )} */}
+        </WorkspaceCollection>
+      </WorkspaceListPage>
       {openCreateModal && (
         <AddOrEditModal
           initialMemory={initialMemory}
           isCreate={addOrEditType === 'add'}
           open={openCreateModal}
-          loading={searchRenameLoading}
+          loading={memoryRenameLoading}
           onClose={hideMemoryModal}
           onSubmit={onMemoryConfirm}
         />
