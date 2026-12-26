@@ -43,6 +43,13 @@ export function AtmosPaymentModal({
   const [quote, setQuote] = useState<any>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<PaymentProvider | null>(null);
+  useEffect(() => {
+    // Back/forward cache restores React state without remounting the page.
+    const restorePaymentSelection = () => setBusy(null);
+    window.addEventListener('pageshow', restorePaymentSelection);
+    return () =>
+      window.removeEventListener('pageshow', restorePaymentSelection);
+  }, []);
   const [loading, setLoading] = useState(false);
   const payload = {
     purpose,
@@ -91,6 +98,7 @@ export function AtmosPaymentModal({
       window.location.assign(await createHostedPayment(provider, payload));
     } catch (e: any) {
       setError(e.message || 'Не удалось открыть платёжную систему');
+    } finally {
       setBusy(null);
     }
   };

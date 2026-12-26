@@ -133,6 +133,13 @@ export default function CheckoutPage() {
   const [quoteLoading, setQuoteLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<PaymentProvider | null>(null);
+  useEffect(() => {
+    // Back/forward cache restores React state without remounting the page.
+    const restorePaymentSelection = () => setBusy(null);
+    window.addEventListener('pageshow', restorePaymentSelection);
+    return () =>
+      window.removeEventListener('pageshow', restorePaymentSelection);
+  }, []);
   const [waiting, setWaiting] = useState(false);
   const [paid, setPaid] = useState<any>(null);
   const [copied, setCopied] = useState(false);
@@ -282,6 +289,7 @@ export default function CheckoutPage() {
       );
     } catch (e: any) {
       setError(e.message || t.error);
+    } finally {
       setBusy(null);
     }
   };
